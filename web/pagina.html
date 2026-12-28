@@ -107,6 +107,10 @@
                   border-radius: 8px; padding: 11px; font-size: 14px;
                   font-weight: 700; cursor: pointer; margin-top: 6px; }
   #login .erro { color: #c00000; font-size: 12px; min-height: 16px; }
+  #login .esqueci { margin-top: 10px; font-size: 13px; }
+  #login .esqueci a { color: #a8823a; }
+  #login .esqueci .mini { font-size: 11px; color: #667; margin: 4px 0; }
+  #login .esqueci button { margin: 4px 0 8px; }
   #login .credito { text-align: center; font-size: 10px; color: #a8823a;
                     font-weight: 700; padding-bottom: 12px; }
   /* Refinos v2 (28/12): legibilidade de balcão, transições
@@ -156,6 +160,23 @@
       <div class="erro" id="erro-login"></div>
       <button type="submit">Entrar</button>
     </form>
+    <div class="esqueci">
+      <a href="#" id="link-esqueci">Esqueci minha senha</a>
+      <div id="box-redefinir" style="display:none">
+        <label for="email-reset">E-mail do seu login</label>
+        <input id="email-reset" autocomplete="email">
+        <button type="button" id="btn-enviar-codigo">Enviar código</button>
+        <div class="mini" id="msg-codigo"></div>
+        <label for="usuario-reset">Usuário</label>
+        <input id="usuario-reset" autocomplete="username">
+        <label for="codigo-reset">Código recebido</label>
+        <input id="codigo-reset" inputmode="numeric">
+        <label for="nova-senha">Nova senha (mín. 8 caracteres)</label>
+        <input id="nova-senha" type="password" autocomplete="new-password">
+        <button type="button" id="btn-confirmar-reset">Redefinir senha</button>
+        <div class="erro" id="erro-reset"></div>
+      </div>
+    </div>
     <div class="credito">Desenvolvido por GhmC</div>
   </div>
 </div>
@@ -278,6 +299,37 @@ $("form-login").addEventListener("submit", async e => {
     return;
   }
   await iniciar();
+});
+$("link-esqueci").addEventListener("click", e => {
+  e.preventDefault();
+  const box = $("box-redefinir");
+  box.style.display = box.style.display === "none" ? "block" : "none";
+});
+$("btn-enviar-codigo").addEventListener("click", async () => {
+  await fetch("/api/redefinir/solicitar", {method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({email: $("email-reset").value})});
+  $("msg-codigo").textContent =
+    "Se este e-mail tiver um login, o código foi enviado. Vale 30 min.";
+  $("usuario-reset").value = $("usuario").value;
+});
+$("btn-confirmar-reset").addEventListener("click", async () => {
+  const r = await fetch("/api/redefinir/confirmar", {method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({usuario: $("usuario-reset").value,
+                          codigo: $("codigo-reset").value,
+                          nova_senha: $("nova-senha").value})});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    $("erro-reset").textContent = d.mensagem || "Não foi possível redefinir.";
+    return;
+  }
+  $("erro-login").textContent = "";
+  $("erro-reset").textContent = "";
+  $("box-redefinir").style.display = "none";
+  $("senha").value = "";
+  $("msg-codigo").textContent = "";
+  alert("Senha redefinida. Entre com a nova senha.");
 });
 async function comando(cmd) {
   try { await api("/api/comando", "POST", {comando: cmd}); }

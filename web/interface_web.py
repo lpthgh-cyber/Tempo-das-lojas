@@ -409,6 +409,46 @@ class Servidor:
         if token:
             self.sessoes.pop(token, None)
 
+    # ----- redefinição de senha por e-mail -----
+    def solicitar_redefinicao(self, email: str) -> bool:
+        """Gera o código de redefinição e envia por e-mail.
+
+        Responde sempre True, tenha ou não conta naquele
+        e-mail, pra não revelar quais e-mails têm login. O
+        envio usa a mesma função do app de janela, que lê a
+        senha de app do config já decifrada."""
+        pedido = us.solicitar_redefinicao(self.usuarios,
+                                          email or "")
+        if not pedido:
+            return True
+        us.salvar(self.arq_usuarios, self.usuarios)
+        _nome, codigo = pedido
+        enviado = False
+        try:
+            import app_tempo
+            enviado = app_tempo.enviar_codigo_email(
+                self.cfg, (email or "").strip(), codigo)
+        except Exception:
+            enviado = False
+        self.log("Redefinição de senha: código "
+                 + ("enviado por e-mail" if enviado
+                    else "NÃO enviado (falha no envio)"))
+        return True
+
+    def confirmar_redefinicao(self, nome: str, codigo: str,
+                              nova_senha: str):
+        nome = (nome or "").strip().lower()
+        if len(nova_senha or "") < us.SENHA_MIN:
+            return False, (f"a nova senha precisa de ao menos "
+                           f"{us.SENHA_MIN} caracteres")
+        ok = us.redefinir_senha(self.usuarios, nome,
+                                codigo or "", nova_senha or "")
+        us.salvar(self.arq_usuarios, self.usuarios)
+        if ok:
+            self.log(f"Senha redefinida pela web: {nome}")
+            return True, "Senha redefinida. Entre com a nova."
+        return False, "código inválido ou expirado"
+
     # ----- banco de respostas dos chamados -----
     def banco_respostas(self) -> dict:
         """Lê o banco de respostas (o mesmo arquivo que o
@@ -596,6 +636,17 @@ def fazer_handler(srv: Servidor):
             if self.path == "/api/logout":
                 srv.logout(self._token())
                 return self._json(200, {"ok": True})
+            if self.path == "/api/redefinir/solicitar":
+                dados = self._corpo_json()
+                srv.solicitar_redefinicao(dados.get("email", ""))
+                return self._json(200, {"ok": True})
+            if self.path == "/api/redefinir/confirmar":
+                dados = self._corpo_json()
+                ok, msg = srv.confirmar_redefinicao(
+                    dados.get("usuario", ""), dados.get("codigo", ""),
+                    dados.get("nova_senha", ""))
+                return self._json(200 if ok else 400,
+                                  {"ok": ok, "mensagem": msg})
             if self.path == "/api/comando":
                 if not self._sessao():
                     return self._json(401, {"erro": "sem sessão"})

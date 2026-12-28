@@ -254,5 +254,55 @@ class TestInterfaceWeb(unittest.TestCase):
         self.assertIn("lojas", dados)
 
 
+    def test_redefinicao_por_email(self):
+        # A v2 web tem o "esqueci minha senha" que a v1.1 tinha
+        # na janela: solicitar gera o código e "envia" (app_tempo
+        # falso captura), confirmar troca a senha. Usa arquivo
+        # de usuários próprio pra não tocar nos demais testes.
+        import sys, types, tempfile
+        from pathlib import Path as _P
+        capturado = {}
+        falso = types.ModuleType("app_tempo")
+        def enviar(cfg, destinatario, codigo):
+            capturado["destinatario"] = destinatario
+            capturado["codigo"] = codigo
+            return True
+        falso.enviar_codigo_email = enviar
+        anterior = sys.modules.get("app_tempo")
+        sys.modules["app_tempo"] = falso
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                arq = _P(d) / "usuarios.json"
+                usuarios = {}
+                us.criar_usuario(usuarios, "gustavo",
+                                 "senha-forte-1", "master",
+                                 email="g@exemplo.com")
+                us.salvar(arq, usuarios)
+                srv = Servidor(cfg={"loja": "nh"},
+                                  arq_usuarios=arq,
+                                  arq_config=None,
+                                  arq_banco=self.arq_banco)
+                self.assertTrue(
+                    srv.solicitar_redefinicao("ninguem@exemplo.com"))
+                self.assertEqual(capturado, {})
+                self.assertTrue(
+                    srv.solicitar_redefinicao("g@exemplo.com"))
+                self.assertEqual(capturado["destinatario"],
+                                 "g@exemplo.com")
+                self.assertEqual(len(capturado["codigo"]), 6)
+                ok, _ = srv.confirmar_redefinicao(
+                    "gustavo", "000000", "nova-senha-1")
+                self.assertFalse(ok)
+                ok, _ = srv.confirmar_redefinicao(
+                    "gustavo", capturado["codigo"], "nova-senha-1")
+                self.assertTrue(ok)
+                self.assertIsNotNone(
+                    srv.login("gustavo", "nova-senha-1"))
+        finally:
+            if anterior is None:
+                sys.modules.pop("app_tempo", None)
+            else:
+                sys.modules["app_tempo"] = anterior
+
 if __name__ == "__main__":
     unittest.main()

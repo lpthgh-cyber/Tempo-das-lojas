@@ -171,9 +171,6 @@ class TestRespondedor(unittest.TestCase):
         self.assertEqual(total["manuais"], 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_janela_maxima_resposta_2_min(self):
         # Regra do Gustavo (2026-12-28): teto de 2 min pra
         # responder chamado; 5 min é estimativa gorda.
@@ -184,7 +181,7 @@ if __name__ == "__main__":
         # Ordem do Gustavo (2026-12-28): o primeiro chamado
         # lido na tela roda um aprendizado — registra a tela
         # real e a ação proposta, sem enviar nada.
-        import tempfile
+        import tempfile, json
         from respondedor import registrar_aprendizado
         with tempfile.TemporaryDirectory() as d:
             caminho = Path(d) / "aprendizado.json"
@@ -210,3 +207,7 @@ if __name__ == "__main__":
             gravado = json.loads(
                 caminho.read_text(encoding="utf-8"))
             self.assertEqual(len(gravado), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
