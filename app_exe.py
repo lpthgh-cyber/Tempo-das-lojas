@@ -20,8 +20,11 @@ if getattr(sys, "frozen", False):
     PASTA = Path(sys.executable).resolve().parent
 else:
     PASTA = Path(__file__).resolve().parent
-    sys.path.insert(0, str(PASTA / "web"))
-    sys.path.insert(0, str(PASTA))
+# A pasta web/ (interface_web) e a raiz (módulos do agente)
+# entram no caminho SEMPRE — inclusive no executável, onde
+# elas existem de verdade ao lado do .exe.
+sys.path.insert(0, str(PASTA / "web"))
+sys.path.insert(0, str(PASTA))
 
 URL = "http://127.0.0.1:8765/"
 CHROME_CANDIDATOS = (
@@ -83,4 +86,22 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        import traceback
+        try:
+            (PASTA / "erro-app.log").write_text(
+                traceback.format_exc(), encoding="utf-8")
+        except Exception:
+            pass
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(
+                None,
+                "O Tempo das Lojas encontrou um erro e fechou.\n"
+                "Detalhes no arquivo erro-app.log, nesta pasta.",
+                "Tempo das Lojas", 0x10)
+        except Exception:
+            pass
+        raise SystemExit(1)
