@@ -224,8 +224,9 @@
     <button class="whats" data-cmd="whatsapp">💬 WhatsApp (no PDV)</button>
     <div class="secao">GERAL</div>
     <button id="btn-master" style="display:none">👑 Visão Master</button>
+    <button id="btn-atualizar">↻ Buscar atualização</button>
     <button id="btn-sair">Sair</button>
-    <div class="versao">versão 2.0 (web)</div>
+    <div class="versao" id="versao-app">versão —</div>
   </div>
   <div class="faixa"></div>
   <div style="flex:1; display:flex; flex-direction:column; min-width:0">
@@ -444,6 +445,18 @@ $("sel-respondedor").addEventListener("change", async () => {
 });
 $("btn-sair").addEventListener("click", async () => {
   await fetch("/api/logout", {method: "POST"}); mostrarLogin(); });
+$("btn-atualizar").addEventListener("click", async () => {
+  const b = $("btn-atualizar");
+  b.disabled = true; b.textContent = "↻ Conferindo…";
+  try {
+    const r = await fetch("/api/atualizar", {method: "POST"});
+    const d = await r.json().catch(() => ({}));
+    alert(d.mensagem || "Não foi possível conferir agora.");
+  } catch (e) {
+    alert("Não foi possível conferir agora.");
+  }
+  b.disabled = false; b.textContent = "↻ Buscar atualização";
+});
 $("btn-master").addEventListener("click", async () => {
   const m = $("master");
   const aberto = m.style.display === "block";
@@ -473,6 +486,7 @@ async function atualizar() {
   try { e = await api("/api/estado"); } catch (err) { return; }
   $("aviso-demo").style.display = e.demo ? "block" : "none";
   $("nome-loja").textContent = e.nome_loja || "—";
+  if (e.versao) $("versao-app").textContent = "versão " + e.versao;
   $("tempo").textContent = e.tempo_exibido ?? "—";
   const chip = $("chip");
   const mapa = {ABERTURA: "ABERTURA", BASE: "BASE",

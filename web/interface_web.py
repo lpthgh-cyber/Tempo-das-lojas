@@ -44,15 +44,35 @@ else:
     _MEIPASS = BASE
 sys.path.insert(0, str(PASTA_PROGRAMA))
 
+import atualizador as atz  # noqa: E402
 import nucleo_status as ns  # noqa: E402
 import respondedor as resp  # noqa: E402
 import usuarios as us  # noqa: E402
 
-PAGINA = (_MEIPASS / "pagina.html" if getattr(sys, "frozen", False)
-          else BASE / "pagina.html")
+if getattr(sys, "frozen", False):
+    # A página da pasta (web/pagina.html junto do .exe) manda:
+    # é ela que a atualização automática troca. A empacotada
+    # é só a reserva, pra um .exe solto sem a pasta ao lado.
+    _pagina_disco = PASTA_PROGRAMA / "web" / "pagina.html"
+    PAGINA = (_pagina_disco if _pagina_disco.exists()
+              else _MEIPASS / "pagina.html")
+else:
+    PAGINA = BASE / "pagina.html"
 ARQ_USUARIOS = PASTA_PROGRAMA / "usuarios.json"
 ARQ_CONFIG = PASTA_PROGRAMA / "config.json"
 PORTA_PADRAO = 8765
+
+def _reiniciar() -> None:
+    """Relança o executável e encerra este processo (usado
+    depois de uma atualização aplicada)."""
+    import os
+    import subprocess
+    try:
+        subprocess.Popen([sys.executable] + sys.argv[1:])
+    except Exception:
+        return
+    os._exit(0)
+
 
 COMANDOS = ("iniciar", "pausar", "aplicar", "chrome", "pdv",
             "gestor", "whatsapp", "respondedor")
@@ -542,7 +562,23 @@ class Servidor:
         else:
             estado = estado_demo(self.cfg)
         estado["registro"] = list(self.registro[-30:])
+        estado["versao"] = atz.versao_local(PASTA_PROGRAMA)
         return estado
+
+    def atualizar(self) -> dict:
+        """Confere e aplica a atualização automática. No
+        executável, reinicia o app sozinho pra valer a troca;
+        rodando do código, pede pra fechar e abrir de novo."""
+        res = atz.verificar_e_atualizar(PASTA_PROGRAMA)
+        if res.get("atualizou"):
+            self.log(res["mensagem"])
+            if getattr(sys, "frozen", False):
+                res["mensagem"] += " — reiniciando o app…"
+                threading.Timer(1.5, _reiniciar).start()
+            else:
+                res["mensagem"] += (" — feche e abra o app "
+                                    "de novo pra valer.")
+        return res
 
     def comando(self, nome: str,
                 dados: dict | None = None) -> tuple[bool, str]:
@@ -694,6 +730,12 @@ def fazer_handler(srv: Servidor):
             if self.path == "/api/logout":
                 srv.logout(self._token())
                 return self._json(200, {"ok": True})
+            if self.path == "/api/atualizar":
+                if not self._sessao():
+                    return self._json(401, {"erro": "sem sessão"})
+                res = srv.atualizar()
+                return self._json(200 if res.get("ok") else 502,
+                                  res)
             if self.path == "/api/redefinir/solicitar":
                 dados = self._corpo_json()
                 srv.solicitar_redefinicao(dados.get("email", ""))

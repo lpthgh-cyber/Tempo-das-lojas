@@ -33,6 +33,7 @@ def main() -> None:
         "--paths", str(BASE / "web"),
         "--hidden-import", "interface_web",
         "--hidden-import", "app_tempo",
+        "--hidden-import", "atualizador",
         "--collect-all", "playwright",
         "--distpath", str(BASE),
         "--workpath", str(BASE / "build-exe"),

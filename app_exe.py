@@ -55,11 +55,54 @@ def abrir_janela() -> None:
         webbrowser.open(URL)
 
 
+def _carregar_interface():
+    """No executável, carrega a interface do ARQUIVO da pasta
+    (web/interface_web.py), não da cópia empacotada — é esse
+    arquivo que a atualização automática troca."""
+    alvo = PASTA / "web" / "interface_web.py"
+    if getattr(sys, "frozen", False) and alvo.exists():
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "interface_web", alvo)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["interface_web"] = mod
+        spec.loader.exec_module(mod)
+        return mod
+    import interface_web as iw
+    return iw
+
+
+def _auto_atualizar() -> bool:
+    """No executável: confere a atualização antes de subir o
+    servidor (espera no máximo ~6 s; sem internet, segue a
+    vida). Se atualizou, relança o app e devolve True."""
+    if not getattr(sys, "frozen", False):
+        return False
+    resultado: dict = {}
+
+    def conferir() -> None:
+        try:
+            import atualizador as atz
+            resultado.update(atz.verificar_e_atualizar(PASTA))
+        except Exception:
+            pass
+
+    fio = threading.Thread(target=conferir, daemon=True)
+    fio.start()
+    fio.join(timeout=6)
+    if resultado.get("atualizou"):
+        subprocess.Popen([sys.executable] + sys.argv[1:])
+        return True
+    return False
+
+
 def main() -> None:
     if respondendo():
         abrir_janela()
         return
-    import interface_web as iw
+    if _auto_atualizar():
+        return
+    iw = _carregar_interface()
     arq_cfg = PASTA / "config.json"
     cfg: dict = {}
     if arq_cfg.exists():
