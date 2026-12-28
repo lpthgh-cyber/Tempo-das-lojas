@@ -39,6 +39,27 @@ MODOS = ("desligado", "seco", "ativo")
 BANCO_PADRAO = Path(__file__).resolve().parent / (
     "respostas_chamados.json")
 
+# Regra do Gustavo (2026-12-28): a resposta ao cancelamento por
+# demora é do SISTEMA (não espera humano), dentro da janela de
+# 5 min do iFood, propondo um novo prazo. Pedido que ainda NÃO
+# saiu pra entrega: o prazo proposto é sempre MAIOR que 10 min.
+PRAZO_MINIMO_NOVO_MIN = 11
+
+
+def propor_novo_prazo(saiu_para_entrega: bool,
+                      estimativa_min) -> int:
+    """Calcula o novo prazo (min) a propor ao cliente.
+
+    A estimativa vem do sistema: status do pedido (PDV/Gestor)
+    e a rota/volta típica do motoboy. Se o pedido já saiu, vale
+    a estimativa real da rota. Se NÃO saiu, aplica o piso da
+    regra (>10 min): nunca propor prazo sem lastro, porque
+    prazo proposto e descumprido vira segundo chamado."""
+    est = int(estimativa_min or 0)
+    if saiu_para_entrega:
+        return max(est, 1)
+    return max(est, PRAZO_MINIMO_NOVO_MIN)
+
 
 def carregar_banco(caminho: Path = BANCO_PADRAO) -> dict:
     dados = json.loads(Path(caminho).read_text(encoding="utf-8"))

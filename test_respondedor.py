@@ -81,13 +81,37 @@ class TestRespondedor(unittest.TestCase):
     def test_humano_nunca_envia(self):
         env = EnviadorFalso()
         r = self._resp("ativo", [chamado(
-            "3", "cancelamento_demora",
-            {"status_real": "saiu para entrega",
-             "minutos": "10"})], env)
+            "3", "cliente_irritado",
+            {"fato_e_solucao": "vamos reenviar o pedido"})], env)
         resumo = r.ciclo()
         self.assertEqual(env.enviados, [])
         self.assertEqual(resumo["manuais"], 1)
         self.assertEqual(r.pendentes_humanos(), ["3"])
+
+    def test_cancelamento_demora_sistema_responde(self):
+        # Regra do Gustavo (2026-12-28): quem responde ao
+        # cancelamento por demora é o sistema, na janela de
+        # 5 min, propondo o novo prazo calculado.
+        env = EnviadorFalso()
+        r = self._resp("ativo", [chamado(
+            "5", "cancelamento_demora",
+            {"status_real": "está sendo finalizado na cozinha",
+             "minutos": "15"})], env)
+        resumo = r.ciclo()
+        self.assertEqual(len(env.enviados), 1)
+        self.assertEqual(resumo["enviados"], 1)
+        self.assertIn("15 minutos", env.enviados[0][1])
+
+    def test_propor_novo_prazo(self):
+        from respondedor import propor_novo_prazo
+        # Não saiu pra entrega: piso > 10 min.
+        self.assertEqual(propor_novo_prazo(False, 6), 11)
+        self.assertEqual(propor_novo_prazo(False, 10), 11)
+        self.assertEqual(propor_novo_prazo(False, 18), 18)
+        self.assertEqual(propor_novo_prazo(False, None), 11)
+        # Já em rota: vale a estimativa real da rota do motoboy.
+        self.assertEqual(propor_novo_prazo(True, 7), 7)
+        self.assertEqual(propor_novo_prazo(True, 22), 22)
 
     def test_tipo_desconhecido_vai_para_humano(self):
         env = EnviadorFalso()

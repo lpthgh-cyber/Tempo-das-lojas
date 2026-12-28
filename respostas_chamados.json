@@ -1,5 +1,5 @@
 {
-  "nota": "Banco de respostas para chamados do Gestor iFood — Hora do Pastel. Reescrito em 2026-12-28 a partir das orientações oficiais do iFood para Parceiros e de especialistas de delivery: estrutura agradecer → reconhecer sem postura defensiva → fato/status real conferido → solução concreta ou próximo passo com prazo → o que mudou na operação → encerramento cordial, sempre com nome do cliente e detalhe do pedido. Campos: {nome}, {hora_saida}, {hora_entrega}, {minutos}, {item}, {item_correto}, {alteracao}, {motivo}, {status_real}, {fato_e_solucao}. Níveis: 'automatico' = o programa pode enviar sozinho; 'inicial' = envia o acolhimento e marca para decisão humana; 'humano' = o programa só avisa, quem responde é a loja/gestor. REGRAS: texto automático nunca promete reembolso, estorno, desconto ou cortesia (decisão do gestor; cancelamento sem consenso é do iFood); nunca culpa entregador/sistema; nunca promete minuto exato — sempre 'cerca de X minutos'; cancelamento por demora tem relógio de 5 minutos sem resposta (política oficial iFood), por isso é tratado por humano com acordo de novo prazo.",
+  "nota": "Banco de respostas para chamados do Gestor iFood — Hora do Pastel. Reescrito em 2026-12-28 a partir das orientações oficiais do iFood para Parceiros e de especialistas de delivery: estrutura agradecer → reconhecer sem postura defensiva → fato/status real conferido → solução concreta ou próximo passo com prazo → o que mudou na operação → encerramento cordial, sempre com nome do cliente e detalhe do pedido. Campos: {nome}, {hora_saida}, {hora_entrega}, {minutos}, {item}, {item_correto}, {alteracao}, {motivo}, {status_real}, {fato_e_solucao}. Níveis: 'automatico' = o programa pode enviar sozinho; 'inicial' = envia o acolhimento e marca para decisão humana; 'humano' = o programa só avisa, quem responde é a loja/gestor. REGRAS: texto automático nunca promete reembolso, estorno, desconto ou cortesia (decisão do gestor; cancelamento sem consenso é do iFood); nunca culpa entregador/sistema; nunca promete minuto exato — sempre 'cerca de X minutos'; cancelamento por demora tem relógio de 5 minutos sem resposta (política oficial iFood). REGRA DO GUSTAVO (2026-12-28): quem responde é o sistema (Muse), dentro dos 5 min, propondo novo prazo calculado do sistema e da rota do motoboy — pedido que NÃO saiu pra entrega tem piso de prazo maior que 10 min (nunca propor menos que o lastro); pedido em rota usa a estimativa real da rota.",
   "tipos": [
     {
       "id": "atraso_transito",
@@ -27,8 +27,8 @@
     },
     {
       "id": "cancelamento_demora",
-      "nivel": "humano",
-      "titulo": "Cliente pede cancelamento por demora (responder em até 5 min)",
+      "nivel": "automatico",
+      "titulo": "Cliente pede cancelamento por demora — o sistema responde em até 5 min propondo novo prazo",
       "texto": "Olá, {nome}. Você tem razão em estar chateado — o atraso de hoje ficou acima do combinado e a falha é nossa. Conferi agora: {status_real}, e ele chega em cerca de {minutos} minutos. Posso manter o envio para você com esse novo prazo? Se preferir não esperar, me diga que tratamos do cancelamento por aqui."
     },
     {

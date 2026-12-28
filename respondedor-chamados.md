@@ -20,6 +20,13 @@ Módulo núcleo, sem tela, no pacote do Tempo das Lojas:
     decisão humana.
   - `humano`: nunca respondido pelo robô; só entra na lista de
     pendências humanas.
+  - **Cancelamento por demora é `automatico` por ordem do
+    Gustavo (2026-12-28)**: quem responde é o sistema, dentro
+    da janela de 5 min do iFood, propondo novo prazo. O prazo
+    sai de `propor_novo_prazo(saiu, estimativa)`: pedido que
+    NÃO saiu pra entrega tem piso maior que 10 min (11);
+    pedido em rota usa a estimativa real da rota do motoboy
+    (status no sistema + volta típica aprendida).
 - **Travas de segurança**:
   - Nenhum texto promete reembolso, desconto ou cortesia (o banco já é
     escrito assim; o módulo não altera o texto).
@@ -33,8 +40,9 @@ Módulo núcleo, sem tela, no pacote do Tempo das Lojas:
     próximo ciclo.
 - **Registro**: tudo em `respondedor-<loja>.log`; `resumo_total()` e
   `pendentes_humanos()` expõem contadores e a fila humana.
-- **Testes**: `test_respondedor.py` — 11 testes, dentro da suíte de
-  79 testes do pacote (verificado nesta run: 72 do pacote + 7 web).
+- **Testes**: `test_respondedor.py` — inclui a regra do novo
+  prazo e o envio do cancelamento por demora; suíte completa
+  verificada em 2026-12-28: 74 do pacote + 12 da web.
 - **Interface web v2**: cartão do respondedor em `web/pagina.html` com
   seletor de modo (desligado/seco/ativo) que grava na config via
   `/api/comando` (comando `respondedor` em `web/interface_web.py`).
