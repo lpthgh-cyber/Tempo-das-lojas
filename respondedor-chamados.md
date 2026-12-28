@@ -47,6 +47,12 @@ Módulo núcleo, sem tela, no pacote do Tempo das Lojas:
 - **Testes**: `test_respondedor.py` — inclui a regra do novo
   prazo e o envio do cancelamento por demora; suíte completa
   verificada em 2026-12-28: 74 do pacote + 12 da web.
+- **Fluxo real do acordo de atraso**: ver
+  `fluxo-acordo-atraso-ifood.md` (pesquisa 2026-12-28). O
+  cancelamento por demora é ação estruturada no Gestor
+  ("Preciso de mais tempo" → minutos + motivo em lista),
+  não texto livre; o texto do banco serve ao chat paralelo
+  e aos demais tipos.
 - **Interface web v2**: cartão do respondedor em `web/pagina.html` com
   seletor de modo (desligado/seco/ativo) que grava na config via
   `/api/comando` (comando `respondedor` em `web/interface_web.py`).
