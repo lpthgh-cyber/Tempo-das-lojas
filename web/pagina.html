@@ -101,8 +101,8 @@
   #login .faixa-ouro { height: 4px; background: #e8a33d; }
   #login form { padding: 18px; display: flex; flex-direction: column; gap: 8px; }
   #login label { font-size: 11px; font-weight: 700; color: #5a6a86; }
-  #login input { padding: 9px; border: 1px solid #ccd4e2; border-radius: 8px;
-                 font-size: 14px; }
+  #login input, #login select { padding: 9px; border: 1px solid #ccd4e2;
+                 border-radius: 8px; font-size: 14px; background: #fff; }
   #login button { background: #1f3864; color: #fff; border: 0;
                   border-radius: 8px; padding: 11px; font-size: 14px;
                   font-weight: 700; cursor: pointer; margin-top: 6px; }
@@ -110,7 +110,7 @@
   #login .esqueci { padding: 0 18px 6px; font-size: 13px; }
   #login .esqueci a { color: #a8823a; }
   #login .esqueci .mini { font-size: 11px; color: #667; margin: 4px 0; }
-  #box-redefinir { display: flex; flex-direction: column; gap: 8px;
+  #box-redefinir, #box-criar { display: flex; flex-direction: column; gap: 8px;
                    margin-top: 12px; padding-top: 12px;
                    border-top: 1px solid #e3e8f2; }
   #login .credito { text-align: center; font-size: 10px; color: #a8823a;
@@ -163,7 +163,28 @@
       <button type="submit">Entrar</button>
     </form>
     <div class="esqueci">
-      <a href="#" id="link-esqueci">Esqueci minha senha</a>
+      <a href="#" id="link-esqueci">Esqueci minha senha</a> ·
+      <a href="#" id="link-criar">Criar usuário</a>
+      <div id="box-criar" style="display:none">
+        <div class="mini" id="msg-criar"></div>
+        <label for="novo-usuario">Usuário</label>
+        <input id="novo-usuario" autocomplete="username">
+        <label for="novo-email">E-mail</label>
+        <input id="novo-email" autocomplete="email">
+        <label for="novo-senha">Senha (mín. 8 caracteres)</label>
+        <input id="novo-senha" type="password" autocomplete="new-password">
+        <label for="novo-papel">Tipo de usuário</label>
+        <select id="novo-papel">
+          <option value="loja">Loja</option>
+          <option value="master">Master</option>
+        </select>
+        <div id="linha-loja" style="display:flex; flex-direction:column; gap:8px">
+          <label for="novo-loja">Loja dele</label>
+          <select id="novo-loja"></select>
+        </div>
+        <button type="button" id="btn-criar">Criar usuário</button>
+        <div class="erro" id="erro-criar"></div>
+      </div>
       <div id="box-redefinir" style="display:none">
         <div id="passo1" style="display:flex; flex-direction:column; gap:8px">
           <label for="email-reset">E-mail do seu login</label>
@@ -339,6 +360,65 @@ $("btn-confirmar-reset").addEventListener("click", async () => {
   $("msg-codigo").textContent = "";
   alert("Senha redefinida. Entre com a nova senha.");
 });
+
+let infoRegistro = null;
+async function carregarRegistroInfo() {
+  try {
+    const r = await fetch("/api/registro-info");
+    infoRegistro = await r.json();
+  } catch (e) { return; }
+  const sel = $("novo-loja");
+  sel.innerHTML = "";
+  (infoRegistro.lojas || []).forEach(l => {
+    const op = document.createElement("option");
+    op.value = l.id; op.textContent = l.nome;
+    sel.appendChild(op);
+  });
+  const papel = $("novo-papel");
+  const opMaster = papel.querySelector('option[value="master"]');
+  if (opMaster && !infoRegistro.pode_master) opMaster.remove();
+  if (!infoRegistro.tem_usuarios) {
+    $("msg-criar").textContent =
+      "Primeiro acesso neste PC: crie o usuário master.";
+    if (infoRegistro.pode_master) papel.value = "master";
+    $("box-criar").style.display = "flex";
+    atualizarLinhaLoja();
+  }
+}
+function atualizarLinhaLoja() {
+  $("linha-loja").style.display =
+    $("novo-papel").value === "loja" ? "flex" : "none";
+}
+$("link-criar").addEventListener("click", e => {
+  e.preventDefault();
+  const box = $("box-criar");
+  box.style.display = box.style.display === "none" ? "flex" : "none";
+});
+$("novo-papel").addEventListener("change", atualizarLinhaLoja);
+$("btn-criar").addEventListener("click", async () => {
+  const papel = $("novo-papel").value;
+  const r = await fetch("/api/registrar", {method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({usuario: $("novo-usuario").value,
+                          email: $("novo-email").value,
+                          senha: $("novo-senha").value,
+                          papel: papel,
+                          loja: papel === "loja"
+                            ? $("novo-loja").value : null})});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    $("erro-criar").textContent =
+      d.mensagem || "Não foi possível criar o usuário.";
+    return;
+  }
+  $("erro-criar").textContent = "";
+  $("box-criar").style.display = "none";
+  $("usuario").value = $("novo-usuario").value.trim().toLowerCase();
+  $("senha").focus();
+  alert("Usuário criado. Entre com ele.");
+  carregarRegistroInfo();
+});
+carregarRegistroInfo();
 async function comando(cmd) {
   try { await api("/api/comando", "POST", {comando: cmd}); }
   catch (e) { }

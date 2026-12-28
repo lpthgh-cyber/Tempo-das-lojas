@@ -305,5 +305,43 @@ class TestInterfaceWeb(unittest.TestCase):
             else:
                 sys.modules["app_tempo"] = anterior
 
+    def test_registro_de_usuario_pela_tela(self):
+        # PC novo não tem nenhum usuário: a tela de login cria
+        # o primeiro (master); depois disso master fecha, e
+        # usuário de loja exige loja válida. E-mail é único.
+        import tempfile
+        from pathlib import Path as _P
+        with tempfile.TemporaryDirectory() as d:
+            arq = _P(d) / "usuarios.json"
+            srv = Servidor(cfg={"loja": "nh"}, arq_usuarios=arq,
+                           arq_config=None,
+                           arq_banco=self.arq_banco)
+            info = srv.registro_info()
+            self.assertFalse(info["tem_usuarios"])
+            self.assertTrue(info["pode_master"])
+            self.assertEqual(len(info["lojas"]), 6)
+            ok, _ = srv.registrar("chefe", "senha-forte-1",
+                                  "c@exemplo.com", "master", None)
+            self.assertTrue(ok)
+            self.assertIsNotNone(
+                srv.login("chefe", "senha-forte-1"))
+            ok, msg = srv.registrar("outro", "senha-forte-1",
+                                    "o@exemplo.com", "master", None)
+            self.assertFalse(ok)
+            self.assertIn("master", msg)
+            ok, msg = srv.registrar("caixa", "senha-forte-1",
+                                    "x@exemplo.com", "loja", None)
+            self.assertFalse(ok)
+            ok, _ = srv.registrar("caixa", "senha-forte-1",
+                                  "x@exemplo.com", "loja", "nh")
+            self.assertTrue(ok)
+            ok, msg = srv.registrar("caixa2", "senha-forte-1",
+                                    "x@exemplo.com", "loja", "nh")
+            self.assertFalse(ok)
+            self.assertIn("e-mail", msg)
+            info = srv.registro_info()
+            self.assertTrue(info["tem_usuarios"])
+            self.assertFalse(info["pode_master"])
+
 if __name__ == "__main__":
     unittest.main()

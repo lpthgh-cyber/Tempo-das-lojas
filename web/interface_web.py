@@ -464,6 +464,38 @@ class Servidor:
         return False, "código inválido ou expirado"
 
     # ----- banco de respostas dos chamados -----
+    # ----- criação de usuário (tela de login) -----
+    def registro_info(self) -> dict:
+        """O que a tela de criação precisa saber: se já existe
+        alguém, se ainda cabe um master e a lista de lojas."""
+        return {
+            "tem_usuarios": bool(self.usuarios),
+            "pode_master": not us.tem_master(self.usuarios),
+            "lojas": [{"id": l, "nome": ns.NOMES[l]}
+                      for l in ns.LOJAS],
+        }
+
+    def registrar(self, nome: str, senha: str, email: str,
+                  papel: str, loja: str | None):
+        """Cria usuário pela tela de login (o mesmo cadastro
+        da v1.1). Master só enquanto não existir nenhum."""
+        papel = (papel or "loja").strip().lower()
+        loja = (loja or "").strip().lower() or None
+        if papel == "master" and us.tem_master(self.usuarios):
+            return False, "já existe um usuário master neste app"
+        if papel == "loja" and loja not in ns.LOJAS:
+            return False, "escolha a loja do usuário"
+        try:
+            us.criar_usuario(self.usuarios, nome or "",
+                             senha or "", papel, loja,
+                             email or "")
+        except ValueError as e:
+            return False, str(e)
+        us.salvar(self.arq_usuarios, self.usuarios)
+        self.log(f"Usuário criado pela tela de login: "
+                 f"{(nome or '').strip().lower()} ({papel})")
+        return True, "Usuário criado. Entre com ele."
+
     def banco_respostas(self) -> dict:
         """Lê o banco de respostas (o mesmo arquivo que o
         respondedor usa) pra tela de edição."""
@@ -600,6 +632,8 @@ def fazer_handler(srv: Servidor):
                 self.end_headers()
                 self.wfile.write(corpo)
                 return
+            if self.path == "/api/registro-info":
+                return self._json(200, srv.registro_info())
             if self.path == "/api/estado":
                 if not self._sessao():
                     return self._json(401, {"erro": "sem sessão"})
@@ -647,6 +681,16 @@ def fazer_handler(srv: Servidor):
                 self.end_headers()
                 self.wfile.write(corpo)
                 return
+            if self.path == "/api/registrar":
+                dados = self._corpo_json()
+                ok, msg = srv.registrar(
+                    dados.get("usuario", ""),
+                    dados.get("senha", ""),
+                    dados.get("email", ""),
+                    dados.get("papel", "loja"),
+                    dados.get("loja"))
+                return self._json(200 if ok else 400,
+                                  {"ok": ok, "mensagem": msg})
             if self.path == "/api/logout":
                 srv.logout(self._token())
                 return self._json(200, {"ok": True})
