@@ -179,3 +179,34 @@ if __name__ == "__main__":
         # responder chamado; 5 min é estimativa gorda.
         from respondedor import JANELA_MAX_RESPOSTA_SEG
         self.assertEqual(JANELA_MAX_RESPOSTA_SEG, 120)
+
+    def test_aprendizado_primeiro_chamado(self):
+        # Ordem do Gustavo (2026-12-28): o primeiro chamado
+        # lido na tela roda um aprendizado — registra a tela
+        # real e a ação proposta, sem enviar nada.
+        import tempfile
+        from respondedor import registrar_aprendizado
+        with tempfile.TemporaryDirectory() as d:
+            caminho = Path(d) / "aprendizado.json"
+            reg = registrar_aprendizado(
+                {"id": "c1", "tipo": "cancelamento_demora",
+                 "contexto": {"saiu_para_entrega": "não",
+                              "estimativa_min": 8}},
+                {"botoes": ["Preciso de mais tempo",
+                            "Pedido não será mais entregue"],
+                 "faixa_minutos": [10, 30],
+                 "motivos": ["loja com muito movimento",
+                             "pedido já saiu para entrega"]},
+                caminho)
+            self.assertEqual(reg["acao_proposta"]["botao"],
+                             "Preciso de mais tempo")
+            # estimativa 8 sem saída -> piso > 10 = 11
+            self.assertEqual(reg["acao_proposta"]["minutos"], 11)
+            conf = {c["item"]: c["ok"]
+                    for c in reg["conferencias"]}
+            self.assertTrue(conf["motivo_na_lista_da_tela"])
+            self.assertTrue(
+                conf["minutos_dentro_da_faixa_da_tela"])
+            gravado = json.loads(
+                caminho.read_text(encoding="utf-8"))
+            self.assertEqual(len(gravado), 1)

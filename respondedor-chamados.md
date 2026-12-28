@@ -53,6 +53,15 @@ Módulo núcleo, sem tela, no pacote do Tempo das Lojas:
   ("Preciso de mais tempo" → minutos + motivo em lista),
   não texto livre; o texto do banco serve ao chat paralelo
   e aos demais tipos.
+- **Aprendizado no 1º chamado (ordem do Gustavo,
+  2026-12-28)**: o primeiro chamado lido na tela roda
+  `registrar_aprendizado()` — grava os elementos reais da
+  tela (botões, faixa de minutos, motivos), a classificação,
+  o contexto e a ação proposta, conferindo motivo e minutos
+  contra a tela, **sem enviar nada**. Esse registro
+  (`aprendizado-chamados-<loja>.json`) é a base; o que não
+  bater com a tela real é corrigido a partir dele antes de
+  qualquer envio.
 - **Interface web v2**: cartão do respondedor em `web/pagina.html` com
   seletor de modo (desligado/seco/ativo) que grava na config via
   `/api/comando` (comando `respondedor` em `web/interface_web.py`).

@@ -53,6 +53,74 @@ PRAZO_MINIMO_NOVO_MIN = 11
 JANELA_MAX_RESPOSTA_SEG = 120
 
 
+def motivo_sugerido(saiu_para_entrega: bool,
+                    motoboy_no_endereco: bool = False) -> str:
+    """Motivo do atraso a selecionar na lista do Gestor
+    (rótulos vistos nas fontes oficiais/integradores; a lista
+    real da tela é confirmada no aprendizado do 1º chamado)."""
+    if motoboy_no_endereco:
+        return "Entregador já está no endereço"
+    if saiu_para_entrega:
+        return "pedido já saiu para entrega"
+    return "loja com muito movimento"
+
+
+def registrar_aprendizado(chamado: dict, elementos_tela: dict,
+                          caminho) -> dict:
+    """Aprendizado do PRIMEIRO chamado lido na tela (ordem do
+    Gustavo, 2026-12-28): registra a tela real encontrada
+    (botões, faixa de minutos, lista de motivos), a
+    classificação, o contexto e a ação que o sistema tomaria
+    — SEM enviar nada. Esse registro é a base: os rótulos
+    sugeridos são conferidos contra a lista real da tela e o
+    que não bater fica marcado para correção."""
+    ctx = chamado.get("contexto") or {}
+    saiu = str(ctx.get("saiu_para_entrega", "")).lower() in (
+        "sim", "s", "true", "1")
+    registro = {
+        "quando": datetime.now().isoformat(timespec="seconds"),
+        "chamado_id": chamado.get("id"),
+        "tipo_detectado": chamado.get("tipo"),
+        "contexto": ctx,
+        "elementos_tela": elementos_tela or {},
+        "acao_proposta": None,
+        "conferencias": [],
+    }
+    if chamado.get("tipo") == "cancelamento_demora":
+        minutos = propor_novo_prazo(
+            saiu, ctx.get("estimativa_min"))
+        motivo = motivo_sugerido(
+            saiu, bool(ctx.get("motoboy_no_endereco")))
+        registro["acao_proposta"] = {
+            "botao": "Preciso de mais tempo",
+            "minutos": minutos,
+            "motivo": motivo}
+        motivos_tela = (elementos_tela or {}).get("motivos") or []
+        if motivos_tela:
+            registro["conferencias"].append({
+                "item": "motivo_na_lista_da_tela",
+                "ok": motivo in motivos_tela,
+                "sugerido": motivo})
+        faixa = (elementos_tela or {}).get("faixa_minutos") or []
+        if len(faixa) == 2:
+            registro["conferencias"].append({
+                "item": "minutos_dentro_da_faixa_da_tela",
+                "ok": faixa[0] <= minutos <= faixa[1],
+                "proposto": minutos, "faixa": faixa})
+    destino = Path(caminho)
+    historico = []
+    if destino.exists():
+        try:
+            historico = json.loads(
+                destino.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            historico = []
+    historico.append(registro)
+    destino.write_text(json.dumps(
+        historico, ensure_ascii=False, indent=2), encoding="utf-8")
+    return registro
+
+
 def propor_novo_prazo(saiu_para_entrega: bool,
                       estimativa_min) -> int:
     """Calcula o novo prazo (min) a propor ao cliente.
