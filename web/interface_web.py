@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""Interface web local do Tempo das Lojas (v2, protótipo).
+
+Serve a página do programa em 127.0.0.1 (só no próprio PC da
+loja) e conversa com o mesmo motor do programa Tkinter:
+
+- login com o MESMO usuarios.py (hash PBKDF2, bloqueio) e
+  sessão por cookie HttpOnly;
+- /api/estado devolve o estado atual da loja (o mesmo
+  dicionário que o agente monta e grava em status-<loja>.json);
+- /api/comando recebe os comandos dos botões (iniciar,
+  pausar, aplicar, abrir Chrome/PDV/Gestor, WhatsApp);
+- /api/master (só papel master) lê os status-*.json da pasta
+  de status, como a Visão Master do Tkinter.
+
+Sem o agente ligado, roda em MODO DEMONSTRAÇÃO com dados
+simulados e o campo "demo": true no estado — nada aqui finge
+ser dado real. A integração com o agente real é ligar o
+provedor de estado e os comandos às mesmas funções que os
+botões do Tkinter chamam (app_tempo.py).
+
+Uso:  python interface_web.py [--porta 8765] [--sem-navegador]
+"""
+from __future__ import annotations
+
+import json
+import secrets
+import sys
+import threading
+import webbrowser
+from datetime import datetime
+from http import cookies
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
+PASTA_PROGRAMA = BASE.parent
+sys.path.insert(0, str(PASTA_PROGRAMA))
+
+import nucleo_status as ns  # noqa: E402
+import usuarios as us  # noqa: E402
+
+PAGINA = BASE / "pagina.html"
+ARQ_USUARIOS = PASTA_PROGRAMA / "usuarios.json"
+ARQ_CONFIG = PASTA_PROGRAMA / "config.json"
+PORTA_PADRAO = 8765
+
+COMANDOS = ("iniciar", "pausar", "aplicar", "chrome", "pdv",
+            "gestor", "whatsapp", "respondedor")
+MODOS_RESPONDEDOR = ("desligado", "seco", "ativo")
+
+
+def ler_config() -> dict:
+    try:
+        return json.loads(ARQ_CONFIG.read_text(encoding="utf-8"))
+    except Exception:
+        return {"loja": "nh", "modo": "seco"}
+
+
+def estado_demo(cfg: dict) -> dict:
+    """Estado simulado, claramente marcado como demonstração."""
+    agora = datetime.now()
+    return {
+        "demo": True,
+        "loja": cfg.get("loja", "nh"),
+        "nome_loja": ns.NOMES.get(cfg.get("loja", "nh"), "—"),
+        "tempo_exibido": 20,
+        "estado": "BASE",
+        "motivo": "tempo na base da loja · operação normal "
+                  "(demonstração)",
+        "pedidos": 81,
+        "novos": 2,
+        "extra": 0,
+        "sessao": "logado",
+        "transito": None,
+        "finalizados": None,
+        "volta": "—",
+        "fontes": {"DRE": True, "Portal": True, "PDV": False,
+                   "Gestor": False},
+        "modo": cfg.get("modo", "seco"),
+        "rodando": False,
+        "atualizado": agora.strftime("%H:%M:%S"),
+        "respondedor": cfg.get("respondedor_chamados",
+                               "desligado"),
+    }
+
+
+def provedor_status_arquivo(cfg: dict):
+    """Provedor de estado SOMENTE LEITURA: lê o status-<loja>.json
+    que o agente (v1.1) grava na pasta de status e traduz pros
+    campos da página. Sem arquivo de status ainda, cai na
+    demonstração marcada. Os comandos da página NÃO chegam ao
+    agente por este caminho — quem executa continua sendo o
+    agente; a tela web só mostra o que ele grava."""
+    loja = cfg.get("loja", "nh")
+    pasta = Path(cfg.get("pasta_status") or ".")
+
+    def prover() -> dict:
+        status = None
+        for item in ns.carregar_status(pasta):
+            if item.get("loja") == loja:
+                status = item
+                break
+        if (not status or status.get("atualizado_em") is None
+                or "tempo_exibido_min" not in status):
+            return estado_demo(cfg)
+        fresco = ns.status_fresco(status)
+        extra = status.get("extra_rajada_min") or 0
+        volta = status.get("tempo_motoboy_min")
+        return {
+            "demo": False,
+            "loja": loja,
+            "nome_loja": status.get("nome")
+            or ns.NOMES.get(loja, "—"),
+            "tempo_exibido": status.get("tempo_exibido_min"),
+            "estado": "RAJADA" if extra > 0 else "BASE",
+            "motivo": ("status do agente v1.1 (somente leitura)"
+                       if fresco else
+                       "⚠ status do agente desatualizado"),
+            "pedidos": status.get("pedidos_hoje"),
+            "novos": None,
+            "extra": extra,
+            "sessao": status.get("sessao_ifood") or "—",
+            "transito": status.get("em_transito"),
+            "finalizados": status.get("finalizados"),
+            "volta": f"{volta} min" if volta else "—",
+            "modo": status.get("modo", cfg.get("modo", "seco")),
+            "rodando": fresco,
+            "atualizado": (status.get("atualizado_em")
+                           or "")[11:19],
+            "respondedor": cfg.get("respondedor_chamados",
+                                   "desligado"),
+        }
+
+    return prover
+
+
+class Servidor:
+    """Estado da aplicação web: sessões, registro e comandos.
+
+    `provedor_estado` e `executar_comando` são os pontos de
+    integração com o agente real; sem eles, demonstração.
+    """
+
+    def __init__(self, cfg: dict | None = None,
+                 arq_usuarios: Path = ARQ_USUARIOS,
+                 provedor_estado=None, executar_comando=None,
+                 arq_config: Path | None = ARQ_CONFIG):
+        self.cfg = cfg if cfg is not None else ler_config()
+        self.arq_usuarios = arq_usuarios
+        self.arq_config = arq_config
+        self.usuarios = us.carregar(arq_usuarios)
+        self.sessoes: dict[str, str] = {}
+        self.registro: list[str] = []
+        self._trava = threading.Lock()
+        self.provedor_estado = provedor_estado
+        self.executar_comando = executar_comando
+
+    # ----- registro -----
+    def log(self, texto: str) -> None:
+        linha = f"{datetime.now():%H:%M:%S} {texto}"
+        with self._trava:
+            self.registro.append(linha)
+            self.registro = self.registro[-200:]
+
+    # ----- autenticação -----
+    def login(self, nome: str, senha: str) -> str | None:
+        nome = (nome or "").strip().lower()
+        reg = us.verificar(self.usuarios, nome, senha or "")
+        us.salvar(self.arq_usuarios, self.usuarios)
+        if not reg:
+            return None
+        token = secrets.token_hex(32)
+        self.sessoes[token] = nome
+        self.log(f"Login web: {nome} ({reg['papel']})")
+        return token
+
+    def usuario_da_sessao(self, token: str | None) -> dict | None:
+        if not token or token not in self.sessoes:
+            return None
+        nome = self.sessoes[token]
+        reg = self.usuarios.get(nome)
+        if not reg:
+            return None
+        return {"nome": nome, "papel": reg["papel"],
+                "loja": reg.get("loja")}
+
+    def logout(self, token: str | None) -> None:
+        if token:
+            self.sessoes.pop(token, None)
+
+    # ----- estado e comandos -----
+    def estado(self) -> dict:
+        if self.provedor_estado is not None:
+            estado = dict(self.provedor_estado())
+            estado.setdefault("demo", False)
+        else:
+            estado = estado_demo(self.cfg)
+        estado["registro"] = list(self.registro[-30:])
+        return estado
+
+    def comando(self, nome: str,
+                dados: dict | None = None) -> tuple[bool, str]:
+        if nome not in COMANDOS:
+            return False, "comando desconhecido"
+        if nome == "respondedor":
+            return self._comando_respondedor(
+                (dados or {}).get("modo"))
+        if self.executar_comando is not None:
+            return self.executar_comando(nome)
+        self.log(f"Comando (demonstração): {nome}")
+        return True, "registrado (demonstração)"
+
+    def _comando_respondedor(self, modo) -> tuple[bool, str]:
+        """Liga/desliga o respondedor de chamados desta loja e
+        grava a escolha no config.json (vale no próximo ciclo
+        do agente e na próxima abertura do programa)."""
+        if modo not in MODOS_RESPONDEDOR:
+            return False, "modo do respondedor inválido"
+        anterior = self.cfg.get("respondedor_chamados",
+                                "desligado")
+        self.cfg["respondedor_chamados"] = modo
+        if self.arq_config is not None:
+            try:
+                gravado = dict(self.cfg)
+                if self.arq_config.exists():
+                    gravado = json.loads(self.arq_config.read_text(
+                        encoding="utf-8"))
+                gravado["respondedor_chamados"] = modo
+                self.arq_config.write_text(
+                    json.dumps(gravado, ensure_ascii=False,
+                               indent=1),
+                    encoding="utf-8")
+            except Exception:
+                pass  # a troca vale na sessão mesmo sem gravar
+        self.log(f"Respondedor de chamados: {anterior} → {modo}")
+        return True, f"respondedor em modo {modo}"
+
+    def master(self) -> dict:
+        pasta = Path(self.cfg.get("pasta_status") or ".")
+        lojas = ns.carregar_status(pasta)
+        return {"lojas": lojas,
+                "demo": not lojas}
+
+
+def fazer_handler(srv: Servidor):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):  # silencia o console
+            pass
+
+        # ----- utilidades -----
+        def _json(self, codigo: int, dados: dict) -> None:
+            corpo = json.dumps(dados, ensure_ascii=False).encode(
+                "utf-8")
+            self.send_response(codigo)
+            self.send_header("Content-Type",
+                             "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(corpo)))
+            self.end_headers()
+            self.wfile.write(corpo)
+
+        def _token(self) -> str | None:
+            bruto = self.headers.get("Cookie") or ""
+            jar = cookies.SimpleCookie(bruto)
+            morsel = jar.get("sessao")
+            return morsel.value if morsel else None
+
+        def _sessao(self) -> dict | None:
+            return srv.usuario_da_sessao(self._token())
+
+        def _corpo_json(self) -> dict:
+            try:
+                tam = int(self.headers.get("Content-Length") or 0)
+                return json.loads(
+                    self.rfile.read(tam) or b"{}")
+            except Exception:
+                return {}
+
+        # ----- rotas -----
+        def do_GET(self):
+            if self.path in ("/", "/index.html"):
+                corpo = PAGINA.read_bytes()
+                self.send_response(200)
+                self.send_header(
+                    "Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(corpo)))
+                self.end_headers()
+                self.wfile.write(corpo)
+                return
+            if self.path == "/api/estado":
+                if not self._sessao():
+                    return self._json(401, {"erro": "sem sessão"})
+                return self._json(200, srv.estado())
+            if self.path == "/api/master":
+                sessao = self._sessao()
+                if not sessao:
+                    return self._json(401, {"erro": "sem sessão"})
+                if sessao["papel"] != "master":
+                    return self._json(403, {"erro": "só o master"})
+                return self._json(200, srv.master())
+            if self.path == "/api/quem":
+                sessao = self._sessao()
+                if not sessao:
+                    return self._json(401, {"erro": "sem sessão"})
+                return self._json(200, sessao)
+            self._json(404, {"erro": "não encontrado"})
+
+        def do_POST(self):
+            if self.path == "/api/login":
+                dados = self._corpo_json()
+                token = srv.login(dados.get("usuario", ""),
+                                  dados.get("senha", ""))
+                if not token:
+                    return self._json(
+                        401, {"erro": "usuário ou senha errados"})
+                corpo = json.dumps({"ok": True}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type",
+                                 "application/json; charset=utf-8")
+                self.send_header(
+                    "Set-Cookie",
+                    f"sessao={token}; HttpOnly; SameSite=Strict; "
+                    "Path=/")
+                self.send_header("Content-Length", str(len(corpo)))
+                self.end_headers()
+                self.wfile.write(corpo)
+                return
+            if self.path == "/api/logout":
+                srv.logout(self._token())
+                return self._json(200, {"ok": True})
+            if self.path == "/api/comando":
+                if not self._sessao():
+                    return self._json(401, {"erro": "sem sessão"})
+                dados = self._corpo_json()
+                ok, msg = srv.comando(dados.get("comando", ""),
+                                      dados)
+                return self._json(200 if ok else 400,
+                                  {"ok": ok, "mensagem": msg})
+            self._json(404, {"erro": "não encontrado"})
+
+    return Handler
+
+
+def main() -> None:
+    porta = PORTA_PADRAO
+    abrir = True
+    args = sys.argv[1:]
+    if "--porta" in args:
+        porta = int(args[args.index("--porta") + 1])
+    if "--sem-navegador" in args:
+        abrir = False
+    srv = Servidor()
+    if "--status" in args:
+        # Tela web em somente leitura, ligada no status real
+        # que o agente v1.1 grava (teste lado a lado).
+        srv.provedor_estado = provedor_status_arquivo(srv.cfg)
+
+        def _comando_leitura(nome: str) -> tuple[bool, str]:
+            srv.log(f"Comando web '{nome}' recebido — tela em "
+                    "somente leitura: quem executa é o agente.")
+            return True, "tela em somente leitura"
+
+        srv.executar_comando = _comando_leitura
+    httpd = ThreadingHTTPServer(("127.0.0.1", porta),
+                                fazer_handler(srv))
+    url = f"http://127.0.0.1:{porta}/"
+    print(f"Tempo das Lojas (web) em {url}")
+    if abrir:
+        webbrowser.open(url)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

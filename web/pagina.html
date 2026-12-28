@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tempo das Lojas — Hora do Pastel</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif;
+         background: #eef1f6; color: #1f3864; }
+  .app { display: flex; min-height: 100vh; }
+  .lateral { width: 216px; background: #1f3864; color: #fff;
+             padding: 16px 12px; display: flex;
+             flex-direction: column; gap: 4px; flex-shrink: 0; }
+  .lateral h1 { font-size: 15px; letter-spacing: .4px; }
+  .lateral .loja { color: #e8a33d; font-weight: 700; font-size: 14px; }
+  .lateral .usuario { color: #cdd8ee; font-size: 11px; margin-bottom: 6px; }
+  .lateral .divisor { height: 2px; background: #e8a33d; margin: 6px 0 10px; }
+  .lateral .secao { font-size: 9px; color: #8fa5cc; font-weight: 700;
+                    margin: 12px 2px 4px; }
+  .lateral button { border: 0; border-radius: 8px; cursor: pointer;
+                    padding: 9px 12px; font-size: 13px; text-align: left;
+                    background: #2a4d8f; color: #fff; font-family: inherit; }
+  .lateral button:hover { background: #35589c; }
+  .lateral button:disabled { opacity: .45; cursor: default; }
+  .lateral button.iniciar { background: #1e7d32; font-weight: 700; }
+  .lateral button.iniciar:hover { background: #23963c; }
+  .lateral button.whats { background: #25d366; font-weight: 700; }
+  .lateral .versao { margin-top: auto; font-size: 10px; color: #8fa5cc; }
+  .lateral label.aplicar { font-size: 12px; color: #cdd8ee;
+                           padding: 4px 2px; cursor: pointer; }
+  .faixa { width: 3px; background: #e8a33d; flex-shrink: 0; }
+  .conteudo { flex: 1; padding: 14px; display: flex;
+              flex-direction: column; gap: 10px; min-width: 0; }
+  .heroi { background: #fff; border: 1px solid #dde3ee; border-radius: 12px;
+           padding: 14px 18px; display: flex; align-items: center; gap: 22px; }
+  .heroi .rotulo { font-size: 10px; color: #888; font-weight: 700;
+                   letter-spacing: .6px; }
+  .heroi .tempo { font-size: 52px; font-weight: 800; line-height: 1; }
+  .heroi .tempo small { font-size: 22px; }
+  .chip { color: #fff; font-size: 11px; font-weight: 800;
+          border-radius: 20px; padding: 5px 14px; display: inline-block; }
+  .chip.ABERTURA { background: #1565c0; }
+  .chip.BASE { background: #1e7d32; }
+  .chip.RAJADA { background: #e65100; }
+  .chip.PRE { background: #616161; }
+  .heroi .motivo { font-size: 12px; color: #40506b; font-style: italic;
+                   margin-top: 8px; max-width: 260px; }
+  .grade { display: grid; gap: 8px; grid-template-columns: repeat(4, 1fr); }
+  .cartao { background: #fff; border: 1px solid #dde3ee;
+            border-radius: 10px; padding: 9px 12px; }
+  .cartao .r { font-size: 10px; color: #888; }
+  .cartao .v { font-size: 19px; font-weight: 800; }
+  .cartao .v.ok { color: #1e7d32; }
+  .cartao .v.alerta { color: #e65100; }
+  .registro-titulo { font-size: 10px; color: #666; font-weight: 700; }
+  .registro { background: #101828; color: #d0d7e4; border-radius: 10px;
+              padding: 10px 14px; font-family: Consolas, monospace;
+              font-size: 12px; line-height: 1.55; flex: 1; min-height: 110px;
+              overflow-y: auto; white-space: pre-wrap; }
+  .rodape { background: #1f3864; color: #cdd8ee; font-size: 11px;
+            padding: 7px 14px; display: flex; justify-content: space-between; }
+  .rodape .credito { color: #e8a33d; font-weight: 700; }
+  .demo { background: #fff3cd; color: #7a5b00; font-size: 12px;
+          border-radius: 8px; padding: 7px 12px; display: none; }
+  #master { display: none; }
+  #master table { width: 100%; border-collapse: collapse; background: #fff;
+                  border-radius: 10px; overflow: hidden; }
+  #master th, #master td { padding: 8px 12px; text-align: left;
+                           font-size: 13px; border-bottom: 1px solid #eef1f6; }
+  #master th { background: #1f3864; color: #fff; }
+  #login { position: fixed; inset: 0; background: #eef1f6; display: flex;
+           align-items: center; justify-content: center; z-index: 10; }
+  #login .caixa { width: 340px; background: #fff; border-radius: 14px;
+                  overflow: hidden; box-shadow: 0 10px 34px rgba(31,56,100,.18); }
+  #login .topo { background: #1f3864; color: #fff; text-align: center;
+                 padding: 18px 12px 14px; }
+  #login .topo .marca { font-size: 17px; font-weight: 800; }
+  #login .topo .sub { color: #e8a33d; font-weight: 700; font-size: 13px; }
+  #login .topo .mini { color: #cdd8ee; font-size: 10px; margin-top: 2px; }
+  #login .faixa-ouro { height: 4px; background: #e8a33d; }
+  #login form { padding: 18px; display: flex; flex-direction: column; gap: 8px; }
+  #login label { font-size: 11px; font-weight: 700; color: #5a6a86; }
+  #login input { padding: 9px; border: 1px solid #ccd4e2; border-radius: 8px;
+                 font-size: 14px; }
+  #login button { background: #1f3864; color: #fff; border: 0;
+                  border-radius: 8px; padding: 11px; font-size: 14px;
+                  font-weight: 700; cursor: pointer; margin-top: 6px; }
+  #login .erro { color: #c00000; font-size: 12px; min-height: 16px; }
+  #login .credito { text-align: center; font-size: 10px; color: #a8823a;
+                    font-weight: 700; padding-bottom: 12px; }
+  /* Refinos v2 (28/12): legibilidade de balcão, transições
+     suaves, foco visível e layout adaptável */
+  .heroi, .cartao, .chip, .lateral button { transition: background-color .25s ease, color .25s ease, border-color .25s ease, opacity .2s ease; }
+  button:focus-visible, input:focus-visible, select:focus-visible,
+  .lateral label.aplicar:focus-within { outline: 3px solid #e8a33d; outline-offset: 2px; }
+  .heroi .tempo { font-size: 64px; letter-spacing: -.5px; }
+  .cartao .v { font-size: 22px; }
+  .cartao .r { color: #5a6a86; font-weight: 700; }
+  .registro { scroll-behavior: smooth; }
+  @media (max-width: 980px) {
+    .grade { grid-template-columns: repeat(3, 1fr); }
+  }
+  @media (max-width: 760px) {
+    .grade { grid-template-columns: repeat(2, 1fr); }
+    .lateral { width: 168px; }
+    .heroi .tempo { font-size: 44px; }
+    .heroi { flex-wrap: wrap; gap: 12px; }
+  }
+  @media (max-width: 520px) {
+    .app { flex-direction: column; }
+    .lateral { width: 100%; }
+    .faixa { width: 100%; height: 3px; }
+    .grade { grid-template-columns: 1fr 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; scroll-behavior: auto !important; }
+  }
+</style>
+</head>
+<body>
+
+<div id="login">
+  <div class="caixa">
+    <div class="topo">
+      <div class="marca">🥟 HORA DO PASTEL</div>
+      <div class="sub">Tempo das Lojas</div>
+      <div class="mini">gestão do tempo de entrega · iFood</div>
+    </div>
+    <div class="faixa-ouro"></div>
+    <form id="form-login">
+      <label for="usuario">Usuário</label>
+      <input id="usuario" autocomplete="username">
+      <label for="senha">Senha</label>
+      <input id="senha" type="password" autocomplete="current-password">
+      <div class="erro" id="erro-login"></div>
+      <button type="submit">Entrar</button>
+    </form>
+    <div class="credito">Desenvolvido por GhmC</div>
+  </div>
+</div>
+
+<div class="app" id="app" style="display:none">
+  <div class="lateral">
+    <h1>HORA DO PASTEL</h1>
+    <div class="loja" id="nome-loja">—</div>
+    <div class="usuario" id="nome-usuario">—</div>
+    <div class="divisor"></div>
+    <button class="iniciar" id="btn-iniciar">▶ Iniciar</button>
+    <button id="btn-pausar" disabled>❚❚ Pausar</button>
+    <label class="aplicar"><input type="checkbox" id="chk-aplicar">
+      Aplicar de verdade</label>
+    <div class="secao">PROGRAMAS</div>
+    <button data-cmd="chrome">🌐 Abrir Chrome</button>
+    <button data-cmd="pdv">🖥 Abrir PDV</button>
+    <button data-cmd="gestor">📦 Abrir Gestor iFood</button>
+    <button class="whats" data-cmd="whatsapp">💬 WhatsApp (no PDV)</button>
+    <div class="secao">GERAL</div>
+    <button id="btn-master" style="display:none">👑 Visão Master</button>
+    <button id="btn-sair">Sair</button>
+    <div class="versao">versão 2.0 (web)</div>
+  </div>
+  <div class="faixa"></div>
+  <div style="flex:1; display:flex; flex-direction:column; min-width:0">
+    <div class="conteudo">
+      <div class="demo" id="aviso-demo">Modo demonstração: dados
+        simulados enquanto o agente real não está ligado.</div>
+      <div class="heroi">
+        <div>
+          <div class="rotulo">TEMPO EXIBIDO NO IFOOD</div>
+          <div class="tempo"><span id="tempo">—</span> <small>min</small></div>
+        </div>
+        <div>
+          <span class="chip PRE" id="chip">AGUARDANDO</span>
+          <div class="motivo" id="motivo">—</div>
+        </div>
+      </div>
+      <div class="grade">
+        <div class="cartao"><div class="r">Pedidos hoje</div>
+          <div class="v" id="c-pedidos">—</div></div>
+        <div class="cartao"><div class="r">Novos em 5 min</div>
+          <div class="v" id="c-novos">—</div></div>
+        <div class="cartao"><div class="r">Extra de rajada</div>
+          <div class="v" id="c-extra">—</div></div>
+        <div class="cartao"><div class="r">Sessão iFood</div>
+          <div class="v" id="c-sessao">—</div></div>
+        <div class="cartao"><div class="r">Em trânsito (PDV)</div>
+          <div class="v" id="c-transito">—</div></div>
+        <div class="cartao"><div class="r">Finalizados (PDV)</div>
+          <div class="v" id="c-finalizados">—</div></div>
+        <div class="cartao"><div class="r">Volta típica (aprendido)</div>
+          <div class="v" id="c-volta">—</div></div>
+        <div class="cartao"><div class="r">Respondedor de chamados</div>
+          <div class="v" id="c-respondedor">—</div>
+          <select id="sel-respondedor" title="Modo do respondedor"
+            style="margin-top:5px; width:100%; padding:4px 6px;
+            border:1px solid #ccd4e2; border-radius:6px;
+            font-size:12px; font-family:inherit; color:#1f3864">
+            <option value="desligado">Desligado</option>
+            <option value="seco">Seco (não envia)</option>
+            <option value="ativo">Ativo</option>
+          </select></div>
+      </div>
+      <div id="master">
+        <div class="registro-titulo">VISÃO MASTER — TODAS AS LOJAS</div>
+        <table><thead><tr><th>Loja</th><th>Pedidos</th><th>Tempo</th>
+          <th>Sessão</th><th>Atualizado</th></tr></thead>
+          <tbody id="master-corpo"></tbody></table>
+      </div>
+      <div class="registro-titulo">REGISTRO</div>
+      <div class="registro" id="registro"></div>
+    </div>
+    <div class="rodape">
+      <span id="barra">Tempo das Lojas v2.0 · aguardando</span>
+      <span class="credito">Desenvolvido por GhmC</span>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+async function api(caminho, metodo, corpo) {
+  const r = await fetch(caminho, {
+    method: metodo || "GET",
+    headers: {"Content-Type": "application/json"},
+    body: corpo ? JSON.stringify(corpo) : undefined});
+  if (r.status === 401) { mostrarLogin(); throw new Error("401"); }
+  return r.json();
+}
+function mostrarLogin() {
+  $("login").style.display = "flex";
+  $("app").style.display = "none";
+}
+function mostrarApp() {
+  $("login").style.display = "none";
+  $("app").style.display = "flex";
+}
+$("form-login").addEventListener("submit", async e => {
+  e.preventDefault();
+  const r = await fetch("/api/login", {method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({usuario: $("usuario").value,
+                          senha: $("senha").value})});
+  if (!r.ok) {
+    $("erro-login").textContent = "Usuário ou senha errados.";
+    return;
+  }
+  await iniciar();
+});
+async function comando(cmd) {
+  try { await api("/api/comando", "POST", {comando: cmd}); }
+  catch (e) { }
+  atualizar();
+}
+document.querySelectorAll("[data-cmd]").forEach(b =>
+  b.addEventListener("click", () => comando(b.dataset.cmd)));
+$("btn-iniciar").addEventListener("click", () => comando("iniciar"));
+$("btn-pausar").addEventListener("click", () => comando("pausar"));
+$("chk-aplicar").addEventListener("change", () => comando("aplicar"));
+$("sel-respondedor").addEventListener("change", async () => {
+  try {
+    await api("/api/comando", "POST",
+      {comando: "respondedor", modo: $("sel-respondedor").value});
+  } catch (e) { }
+  atualizar();
+});
+$("btn-sair").addEventListener("click", async () => {
+  await fetch("/api/logout", {method: "POST"}); mostrarLogin(); });
+$("btn-master").addEventListener("click", async () => {
+  const m = $("master");
+  const aberto = m.style.display === "block";
+  m.style.display = aberto ? "none" : "block";
+  if (!aberto) {
+    const dados = await api("/api/master");
+    $("master-corpo").innerHTML = (dados.lojas || []).map(l =>
+      "<tr><td>" + (l.nome || l.loja) + "</td><td>" +
+      (l.pedidos_hoje ?? "—") + "</td><td>" +
+      (l.tempo_exibido_min ?? "—") + " min</td><td>" +
+      (l.sessao_ifood ?? "—") + "</td><td>" +
+      (l.atualizado_em ?? "—") + "</td></tr>").join("");
+  }
+});
+function fontesTexto(f) {
+  if (!f) return "—";
+  return Object.entries(f).map(([k, v]) => k + (v ? " ✓" : " —")).join(" · ");
+}
+/* Só toca no DOM quando o valor mudou: evita piscar a cada
+   atualização de 2 s e não rouba a rolagem do registro. */
+function definirTexto(el, valor) {
+  const v = String(valor ?? "");
+  if (el.textContent !== v) el.textContent = v;
+}
+async function atualizar() {
+  let e;
+  try { e = await api("/api/estado"); } catch (err) { return; }
+  $("aviso-demo").style.display = e.demo ? "block" : "none";
+  $("nome-loja").textContent = e.nome_loja || "—";
+  $("tempo").textContent = e.tempo_exibido ?? "—";
+  const chip = $("chip");
+  const mapa = {ABERTURA: "ABERTURA", BASE: "BASE",
+                RAJADA: "RAJADA", PRE: "PRÉ-AJUSTE"};
+  chip.textContent = mapa[e.estado] || e.estado || "—";
+  chip.className = "chip " + (e.estado === "PRE" ? "PRE" : e.estado);
+  $("motivo").textContent = e.motivo || "";
+  $("c-pedidos").textContent = e.pedidos ?? "—";
+  $("c-novos").textContent = e.novos ?? "—";
+  const extra = $("c-extra");
+  extra.textContent = (e.extra > 0 ? "+" : "") + (e.extra ?? "—");
+  extra.className = "v" + (e.extra > 0 ? " alerta" : "");
+  const sessao = $("c-sessao");
+  sessao.textContent = e.sessao || "—";
+  sessao.className = "v" + (e.sessao === "logado" ? " ok" : " alerta");
+  $("c-transito").textContent = e.transito ?? "—";
+  $("c-finalizados").textContent = e.finalizados ?? "—";
+  $("c-volta").textContent = e.volta || "—";
+  $("c-respondedor").textContent =
+    {desligado: "desligado", seco: "seco (não envia)",
+     ativo: "ATIVO"}[e.respondedor] || "—";
+  const selResp = $("sel-respondedor");
+  if (document.activeElement !== selResp && e.respondedor) {
+    selResp.value = e.respondedor;
+  }
+  const reg = $("registro");
+  const textoReg = (e.registro || []).join("\n");
+  if (reg.textContent !== textoReg) {
+    const coladoNoFim = reg.scrollTop + reg.clientHeight >=
+      reg.scrollHeight - 24;
+    reg.textContent = textoReg;
+    if (coladoNoFim) reg.scrollTop = reg.scrollHeight;
+  }
+  $("btn-iniciar").disabled = !!e.rodando;
+  $("btn-pausar").disabled = !e.rodando;
+  $("chk-aplicar").checked = e.modo === "aplicar";
+  $("barra").textContent = "Tempo das Lojas v2.0 · " +
+    (e.modo === "aplicar" ? "APLICAR" : "SECO") +
+    " · atualizado às " + (e.atualizado || "—") +
+    " · Fontes: " + fontesTexto(e.fontes);
+}
+async function iniciar() {
+  try {
+    const quem = await api("/api/quem");
+    $("nome-usuario").textContent = quem.nome + " · " + quem.papel;
+    $("btn-master").style.display =
+      quem.papel === "master" ? "" : "none";
+    mostrarApp();
+    atualizar();
+  } catch (e) { mostrarLogin(); }
+}
+iniciar();
+setInterval(atualizar, 2000);
+</script>
+</body>
+</html>

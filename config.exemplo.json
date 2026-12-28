@@ -1,0 +1,16 @@
+{
+  "loja": "nh",
+  "pasta_status": "C:\\caminho\\da\\pasta\\sincronizada",
+  "modo": "seco",
+  "chave_loja": "troque-por-uma-chave-exclusiva-desta-loja",
+  "chaves_lojas": {
+    "_so_no_pc_do_gustavo": "mapa loja -> chave de cada loja, pro Master conferir as assinaturas"
+  },
+  "smtp": {
+    "_para_redefinicao_por_email": "e-mail remetente que envia o código",
+    "usuario": "remetente@gmail.com",
+    "senha_app": "senha-de-app-do-gmail",
+    "host": "smtp.gmail.com",
+    "porta": 465
+  }
+}

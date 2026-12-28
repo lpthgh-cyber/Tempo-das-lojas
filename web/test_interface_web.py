@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Testes da interface web: sobe o servidor numa porta
+temporária e bate nas rotas com urllib (login, estado,
+comando, master), usando um usuarios.json de teste."""
+import json
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.cookiejar import CookieJar
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
+sys.path.insert(0, str(BASE))
+sys.path.insert(0, str(BASE.parent))
+
+import nucleo_status as ns  # noqa: E402
+import usuarios as us  # noqa: E402
+from interface_web import (Servidor, fazer_handler,  # noqa: E402
+                           provedor_status_arquivo)
+from http.server import ThreadingHTTPServer  # noqa: E402
+
+
+class TestInterfaceWeb(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        arq = Path(cls.tmp.name) / "usuarios.json"
+        usuarios = {}
+        us.criar_usuario(usuarios, "gustavo", "senha-forte-1",
+                         "master", email="g@exemplo.com")
+        us.criar_usuario(usuarios, "loja_nh", "senha-forte-2",
+                         "loja", loja="nh", email="l@exemplo.com")
+        us.salvar(arq, usuarios)
+        cls.srv = Servidor(
+            cfg={"loja": "nh", "modo": "seco"},
+            arq_usuarios=arq,
+            arq_config=Path(cls.tmp.name) / "config.json")
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0),
+                                        fazer_handler(cls.srv))
+        cls.porta = cls.httpd.server_address[1]
+        threading.Thread(target=cls.httpd.serve_forever,
+                         daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.tmp.cleanup()
+
+    def _req(self, caminho, metodo="GET", corpo=None, jar=None):
+        url = f"http://127.0.0.1:{self.porta}{caminho}"
+        dados = (json.dumps(corpo).encode("utf-8")
+                 if corpo is not None else None)
+        req = urllib.request.Request(url, data=dados, method=metodo)
+        if dados:
+            req.add_header("Content-Type", "application/json")
+        opener = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(
+                jar if jar is not None else CookieJar()))
+        try:
+            with opener.open(req, timeout=5) as resp:
+                return resp.status, json.loads(
+                    resp.read().decode("utf-8") or "{}")
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(
+                e.read().decode("utf-8") or "{}")
+
+    def _login(self, usuario, senha):
+        jar = CookieJar()
+        status, _ = self._req("/api/login", "POST",
+                              {"usuario": usuario, "senha": senha},
+                              jar)
+        return status, jar
+
+    def test_pagina_inicial_carrega(self):
+        url = f"http://127.0.0.1:{self.porta}/"
+        with urllib.request.urlopen(url, timeout=5) as resp:
+            html = resp.read().decode("utf-8")
+        self.assertIn("Tempo das Lojas", html)
+        self.assertIn("Desenvolvido por GhmC", html)
+
+    def test_estado_sem_login_401(self):
+        status, _ = self._req("/api/estado")
+        self.assertEqual(status, 401)
+
+    def test_login_errado_401(self):
+        status, _ = self._login("gustavo", "senha-errada")
+        self.assertEqual(status, 401)
+
+    def test_login_e_estado_demo(self):
+        status, jar = self._login("gustavo", "senha-forte-1")
+        self.assertEqual(status, 200)
+        status, estado = self._req("/api/estado", jar=jar)
+        self.assertEqual(status, 200)
+        self.assertTrue(estado["demo"])
+        self.assertEqual(estado["nome_loja"], "Novo Hamburgo")
+
+    def test_comando_registra(self):
+        _, jar = self._login("gustavo", "senha-forte-1")
+        status, resp = self._req("/api/comando", "POST",
+                                 {"comando": "iniciar"}, jar)
+        self.assertEqual(status, 200)
+        self.assertTrue(resp["ok"])
+        status, resp = self._req("/api/comando", "POST",
+                                 {"comando": "explodir"}, jar)
+        self.assertEqual(status, 400)
+
+    def test_comando_respondedor_troca_modo(self):
+        _, jar = self._login("gustavo", "senha-forte-1")
+        status, resp = self._req(
+            "/api/comando", "POST",
+            {"comando": "respondedor", "modo": "seco"}, jar)
+        self.assertEqual(status, 200)
+        self.assertTrue(resp["ok"])
+        status, estado = self._req("/api/estado", jar=jar)
+        self.assertEqual(estado["respondedor"], "seco")
+        status, _ = self._req(
+            "/api/comando", "POST",
+            {"comando": "respondedor", "modo": "turbo"}, jar)
+        self.assertEqual(status, 400)
+        # volta ao padrão de fábrica para não vazar p/ outros testes
+        self._req("/api/comando", "POST",
+                  {"comando": "respondedor", "modo": "desligado"},
+                  jar)
+
+    def test_provedor_status_real(self):
+        pasta = Path(self.tmp.name)
+        status = ns.montar_status(
+            "nh", pedidos_hoje=42, tempo_exibido=35,
+            extra_rajada=15, sessao_ifood="logado",
+            em_transito=3, finalizados=10, tempo_motoboy_min=18)
+        ns.salvar_status(pasta, status)
+        provedor = provedor_status_arquivo(
+            {"loja": "nh", "pasta_status": str(pasta)})
+        estado = provedor()
+        self.assertFalse(estado["demo"])
+        self.assertEqual(estado["tempo_exibido"], 35)
+        self.assertEqual(estado["estado"], "RAJADA")
+        self.assertEqual(estado["pedidos"], 42)
+        self.assertEqual(estado["transito"], 3)
+        self.assertTrue(estado["rodando"])
+
+    def test_provedor_sem_status_cai_na_demo(self):
+        provedor = provedor_status_arquivo(
+            {"loja": "nh",
+             "pasta_status": str(Path(self.tmp.name) / "vazia")})
+        self.assertTrue(provedor()["demo"])
+
+    def test_master_so_para_master(self):
+        _, jar_loja = self._login("loja_nh", "senha-forte-2")
+        status, _ = self._req("/api/master", jar=jar_loja)
+        self.assertEqual(status, 403)
+        _, jar_master = self._login("gustavo", "senha-forte-1")
+        status, dados = self._req("/api/master", jar=jar_master)
+        self.assertEqual(status, 200)
+        self.assertIn("lojas", dados)
+
+
+if __name__ == "__main__":
+    unittest.main()
