@@ -291,10 +291,11 @@ class TestInterfaceWeb(unittest.TestCase):
                                  "g@exemplo.com")
                 self.assertEqual(len(capturado["codigo"]), 6)
                 ok, _ = srv.confirmar_redefinicao(
-                    "gustavo", "000000", "nova-senha-1")
+                    "g@exemplo.com", "000000", "nova-senha-1")
                 self.assertFalse(ok)
                 ok, _ = srv.confirmar_redefinicao(
-                    "gustavo", capturado["codigo"], "nova-senha-1")
+                    "g@exemplo.com", capturado["codigo"],
+                    "nova-senha-1")
                 self.assertTrue(ok)
                 self.assertIsNotNone(
                     srv.login("gustavo", "nova-senha-1"))

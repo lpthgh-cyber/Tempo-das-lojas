@@ -34,14 +34,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
-PASTA_PROGRAMA = BASE.parent
+if getattr(sys, "frozen", False):
+    # Executável (PyInstaller): config/usuários moram junto do
+    # .exe; a página vem empacotada na raiz da extração.
+    PASTA_PROGRAMA = Path(sys.executable).resolve().parent
+    _MEIPASS = Path(getattr(sys, "_MEIPASS", BASE))
+else:
+    PASTA_PROGRAMA = BASE.parent
+    _MEIPASS = BASE
 sys.path.insert(0, str(PASTA_PROGRAMA))
 
 import nucleo_status as ns  # noqa: E402
 import respondedor as resp  # noqa: E402
 import usuarios as us  # noqa: E402
 
-PAGINA = BASE / "pagina.html"
+PAGINA = (_MEIPASS / "pagina.html" if getattr(sys, "frozen", False)
+          else BASE / "pagina.html")
 ARQ_USUARIOS = PASTA_PROGRAMA / "usuarios.json"
 ARQ_CONFIG = PASTA_PROGRAMA / "config.json"
 PORTA_PADRAO = 8765
@@ -435,9 +443,15 @@ class Servidor:
                     else "NÃO enviado (falha no envio)"))
         return True
 
-    def confirmar_redefinicao(self, nome: str, codigo: str,
+    def confirmar_redefinicao(self, email: str, codigo: str,
                               nova_senha: str):
-        nome = (nome or "").strip().lower()
+        """Confirma pelo E-MAIL (a tela não pede usuário: quem
+        pediu o código é o dono do e-mail cadastrado)."""
+        alvo = (email or "").strip().lower()
+        nome = next((n for n, reg in self.usuarios.items()
+                     if reg.get("email") == alvo), None)
+        if not nome:
+            return False, "código inválido ou expirado"
         if len(nova_senha or "") < us.SENHA_MIN:
             return False, (f"a nova senha precisa de ao menos "
                            f"{us.SENHA_MIN} caracteres")
@@ -643,7 +657,7 @@ def fazer_handler(srv: Servidor):
             if self.path == "/api/redefinir/confirmar":
                 dados = self._corpo_json()
                 ok, msg = srv.confirmar_redefinicao(
-                    dados.get("usuario", ""), dados.get("codigo", ""),
+                    dados.get("email", ""), dados.get("codigo", ""),
                     dados.get("nova_senha", ""))
                 return self._json(200 if ok else 400,
                                   {"ok": ok, "mensagem": msg})

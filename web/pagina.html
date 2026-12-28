@@ -107,10 +107,12 @@
                   border-radius: 8px; padding: 11px; font-size: 14px;
                   font-weight: 700; cursor: pointer; margin-top: 6px; }
   #login .erro { color: #c00000; font-size: 12px; min-height: 16px; }
-  #login .esqueci { margin-top: 10px; font-size: 13px; }
+  #login .esqueci { padding: 0 18px 6px; font-size: 13px; }
   #login .esqueci a { color: #a8823a; }
   #login .esqueci .mini { font-size: 11px; color: #667; margin: 4px 0; }
-  #login .esqueci button { margin: 4px 0 8px; }
+  #box-redefinir { display: flex; flex-direction: column; gap: 8px;
+                   margin-top: 12px; padding-top: 12px;
+                   border-top: 1px solid #e3e8f2; }
   #login .credito { text-align: center; font-size: 10px; color: #a8823a;
                     font-weight: 700; padding-bottom: 12px; }
   /* Refinos v2 (28/12): legibilidade de balcão, transições
@@ -163,18 +165,21 @@
     <div class="esqueci">
       <a href="#" id="link-esqueci">Esqueci minha senha</a>
       <div id="box-redefinir" style="display:none">
-        <label for="email-reset">E-mail do seu login</label>
-        <input id="email-reset" autocomplete="email">
-        <button type="button" id="btn-enviar-codigo">Enviar código</button>
-        <div class="mini" id="msg-codigo"></div>
-        <label for="usuario-reset">Usuário</label>
-        <input id="usuario-reset" autocomplete="username">
-        <label for="codigo-reset">Código recebido</label>
-        <input id="codigo-reset" inputmode="numeric">
-        <label for="nova-senha">Nova senha (mín. 8 caracteres)</label>
-        <input id="nova-senha" type="password" autocomplete="new-password">
-        <button type="button" id="btn-confirmar-reset">Redefinir senha</button>
-        <div class="erro" id="erro-reset"></div>
+        <div id="passo1" style="display:flex; flex-direction:column; gap:8px">
+          <label for="email-reset">E-mail do seu login</label>
+          <input id="email-reset" autocomplete="email">
+          <button type="button" id="btn-enviar-codigo">Enviar código</button>
+          <div class="mini" id="msg-codigo"></div>
+        </div>
+        <div id="passo2" style="display:none; flex-direction:column; gap:8px">
+          <label for="codigo-reset">Código recebido no e-mail</label>
+          <input id="codigo-reset" inputmode="numeric" maxlength="6"
+                 autocomplete="one-time-code">
+          <label for="nova-senha">Nova senha (mín. 8 caracteres)</label>
+          <input id="nova-senha" type="password" autocomplete="new-password">
+          <button type="button" id="btn-confirmar-reset">Redefinir senha</button>
+          <div class="erro" id="erro-reset"></div>
+        </div>
       </div>
     </div>
     <div class="credito">Desenvolvido por GhmC</div>
@@ -303,7 +308,7 @@ $("form-login").addEventListener("submit", async e => {
 $("link-esqueci").addEventListener("click", e => {
   e.preventDefault();
   const box = $("box-redefinir");
-  box.style.display = box.style.display === "none" ? "block" : "none";
+  box.style.display = box.style.display === "none" ? "flex" : "none";
 });
 $("btn-enviar-codigo").addEventListener("click", async () => {
   await fetch("/api/redefinir/solicitar", {method: "POST",
@@ -311,13 +316,15 @@ $("btn-enviar-codigo").addEventListener("click", async () => {
     body: JSON.stringify({email: $("email-reset").value})});
   $("msg-codigo").textContent =
     "Se este e-mail tiver um login, o código foi enviado. Vale 30 min.";
-  $("usuario-reset").value = $("usuario").value;
+  $("passo2").style.display = "flex";
+  $("codigo-reset").focus();
 });
 $("btn-confirmar-reset").addEventListener("click", async () => {
+  const codigo = $("codigo-reset").value.replace(/\D/g, "");
   const r = await fetch("/api/redefinir/confirmar", {method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({usuario: $("usuario-reset").value,
-                          codigo: $("codigo-reset").value,
+    body: JSON.stringify({email: $("email-reset").value,
+                          codigo: codigo,
                           nova_senha: $("nova-senha").value})});
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
@@ -327,6 +334,7 @@ $("btn-confirmar-reset").addEventListener("click", async () => {
   $("erro-login").textContent = "";
   $("erro-reset").textContent = "";
   $("box-redefinir").style.display = "none";
+  $("passo2").style.display = "none";
   $("senha").value = "";
   $("msg-codigo").textContent = "";
   alert("Senha redefinida. Entre com a nova senha.");
