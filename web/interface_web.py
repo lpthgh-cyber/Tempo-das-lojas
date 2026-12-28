@@ -136,6 +136,222 @@ def provedor_status_arquivo(cfg: dict):
     return prover
 
 
+class PonteAgente:
+    """Liga a interface web ao Agente REAL — o mesmo de
+    app_tempo.py que a janela Tkinter usa. Com a ponte, a web
+    mostra o estado de verdade (nada de demonstração) e os
+    botões comandam o agente: iniciar, pausar, seco/aplicar e
+    abrir Chrome/PDV/Gestor/WhatsApp.
+
+    UM SÓ ESCRITOR: com a ponte ligada, NÃO inicie o agente
+    pela janela Tkinter — dois agentes aplicando no Portal ao
+    mesmo tempo quebram a regra de tempo da loja."""
+
+    _MOTIVOS = {
+        "ABERTURA": "janela de abertura — motoboys chegam "
+                    "às 11:00",
+        "BASE": "tempo na base da loja · operação normal",
+        "RAJADA": "rajada de pedidos — extra ativo",
+        "PRE": "pré-ajuste do fechamento (23:00)",
+    }
+
+    def __init__(self, srv: "Servidor", fabrica_agente=None):
+        self.srv = srv
+        self.cfg = srv.cfg
+        self._fabrica = fabrica_agente
+        self._fila = None
+        self._agente = None
+        self._ultimo: dict | None = None
+        self._drenando = False
+
+    # ----- agente e eventos -----
+    def _novo_agente(self):
+        if self._fabrica is not None:
+            return self._fabrica(self.cfg, self._fila)
+        import app_tempo as at  # importa tkinter junto; ok no PC
+        return at.Agente(self.cfg, self._fila)
+
+    def _garantir(self) -> None:
+        if self._fila is None:
+            import queue as _q
+            self._fila = _q.Queue()
+        if not self._drenando:
+            self._drenando = True
+            threading.Thread(target=self._drenar,
+                             daemon=True).start()
+
+    def _drenar(self) -> None:
+        while True:
+            evento = self._fila.get()
+            tipo = evento.get("tipo")
+            if tipo == "status":
+                self._ultimo = evento
+            elif tipo in ("log", "erro"):
+                self.srv.log(evento.get("texto", ""))
+
+    # ----- estado pra página -----
+    def estado(self) -> dict:
+        agente = self._agente
+        rodando = bool(agente is not None and agente.is_alive()
+                       and not agente.pausado.is_set())
+        aplicar = (bool(agente.aplicar) if agente is not None
+                   else self.cfg.get("modo") == "aplicar")
+        base = {
+            "demo": False,
+            "loja": self.cfg.get("loja", "nh"),
+            "modo": "aplicar" if aplicar else "seco",
+            "rodando": rodando,
+            "respondedor": self.cfg.get("respondedor_chamados",
+                                        "desligado"),
+        }
+        if self._ultimo is None:
+            base.update({
+                "nome_loja": ns.NOMES.get(base["loja"], "—"),
+                "tempo_exibido": None, "estado": "—",
+                "motivo": "agente real ligado — aguardando o "
+                          "primeiro ciclo (abra o Chrome do "
+                          "programa com DRE e Portal)",
+                "pedidos": None, "novos": None, "extra": 0,
+                "sessao": "—", "transito": None,
+                "finalizados": None, "volta": "—",
+                "fontes": {}, "atualizado": "—"})
+            return base
+        status = self._ultimo.get("status") or {}
+        bruto = (self._ultimo.get("estado") or "").upper()
+        estado = "PRE" if bruto.startswith("PRE") else bruto
+        extra = status.get("extra_rajada_min") or 0
+        motivo = self._MOTIVOS.get(estado, "")
+        if estado == "RAJADA":
+            motivo = f"rajada de pedidos — extra de +{extra} min"
+        volta = status.get("tempo_motoboy_min")
+        base.update({
+            "nome_loja": status.get("nome") or "—",
+            "tempo_exibido": status.get("tempo_exibido_min"),
+            "estado": estado or "—",
+            "motivo": motivo,
+            "pedidos": status.get("pedidos_hoje"),
+            "novos": self._ultimo.get("novos"),
+            "extra": extra,
+            "sessao": status.get("sessao_ifood") or "—",
+            "transito": status.get("em_transito"),
+            "finalizados": status.get("finalizados"),
+            "volta": f"{volta} min" if volta else "—",
+            "fontes": self._ultimo.get("fontes") or {},
+            "atualizado": (status.get("atualizado_em")
+                           or "")[11:19]})
+        return base
+
+    # ----- comandos da página -----
+    def comando(self, nome: str,
+                dados: dict | None = None) -> tuple[bool, str]:
+        dados = dados or {}
+        if nome == "iniciar":
+            self._garantir()
+            if self._agente is not None and self._agente.is_alive():
+                self._agente.pausado.clear()
+            else:
+                self._agente = self._novo_agente()
+                self._agente.start()
+            self.srv.log("Agente real: rodando (pela web).")
+            return True, "agente rodando"
+        if nome == "pausar":
+            if self._agente is not None:
+                self._agente.pausado.set()
+            self.srv.log("Agente real: pausado (pela web).")
+            return True, "agente pausado"
+        if nome == "aplicar":
+            alvo = dados.get("aplicar")
+            if alvo is None:
+                atual = (bool(self._agente.aplicar)
+                         if self._agente is not None
+                         else self.cfg.get("modo") == "aplicar")
+                alvo = not atual
+            if self._agente is not None:
+                self._agente.aplicar = bool(alvo)
+            self.cfg["modo"] = "aplicar" if alvo else "seco"
+            self._persistir_modo()
+            self.srv.log("Modo do agente: "
+                         + ("APLICAR" if alvo else "SECO"))
+            return True, "modo atualizado"
+        if nome in ("chrome", "pdv", "gestor", "whatsapp"):
+            return self._abrir(nome)
+        return False, "comando desconhecido"
+
+    def _persistir_modo(self) -> None:
+        arq = self.srv.arq_config
+        if arq is None:
+            return
+        try:
+            gravado = {}
+            if arq.exists():
+                gravado = json.loads(arq.read_text(
+                    encoding="utf-8"))
+            gravado["modo"] = self.cfg["modo"]
+            arq.write_text(json.dumps(gravado, ensure_ascii=False,
+                                      indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _abrir(self, nome: str) -> tuple[bool, str]:
+        """Mesmos abridores da janela Tkinter, sem messagebox:
+        devolve a mensagem pro registro da web."""
+        import app_tempo as at
+        try:
+            if nome == "chrome":
+                if at.cdp_no_ar(9222):
+                    msg = "Chrome do programa já está aberto."
+                else:
+                    chrome = at.achar_chrome()
+                    if not chrome:
+                        return False, "Chrome não encontrado"
+                    perfil = Path.home() / "chrome-tempo-lojas"
+                    at.lancar_exe(str(chrome), [
+                        "--remote-debugging-port=9222",
+                        f"--user-data-dir={perfil}",
+                        "https://dre.kpishoradopastel.com/ao-vivo",
+                        "https://portal.ifood.com.br/"])
+                    msg = ("Chrome do programa abrindo (DRE + "
+                           "Portal). Entre nos dois e clique em "
+                           "Iniciar.")
+            elif nome == "pdv":
+                if at.cdp_no_ar(9223):
+                    msg = "PDV já está aberto com leitura."
+                else:
+                    exe = at.achar_pdv()
+                    if not exe:
+                        return False, "PDV não encontrado"
+                    r = at.lancar_exe(str(exe), [
+                        "--remote-debugging-port=9223",
+                        "--force-renderer-accessibility"])
+                    msg = ("O PDV exige administrador: aceite o "
+                           "aviso do Windows (UAC)."
+                           if r == "elevacao" else
+                           "PDV abrindo com leitura.")
+            elif nome == "gestor":
+                if at.cdp_no_ar(9224):
+                    msg = "Gestor já está aberto com leitura."
+                else:
+                    exe = at.achar_gestor()
+                    if not exe:
+                        return False, "Gestor não encontrado"
+                    r = at.lancar_exe(
+                        str(exe), ["--remote-debugging-port=9224"])
+                    msg = ("O Gestor exige administrador: aceite "
+                           "o aviso do Windows (UAC)."
+                           if r == "elevacao" else
+                           "Gestor de Pedidos abrindo com leitura.")
+            else:  # whatsapp
+                if at.focar_pdv():
+                    msg = ("PDV trazido pra frente — o WhatsApp "
+                           "da loja fica dentro dele.")
+                else:
+                    return self._abrir("pdv")
+        except Exception as erro:
+            return False, f"erro ao abrir {nome}: {erro}"
+        self.srv.log(msg)
+        return True, msg
+
+
 class Servidor:
     """Estado da aplicação web: sessões, registro e comandos.
 
@@ -250,7 +466,7 @@ class Servidor:
             return self._comando_respondedor(
                 (dados or {}).get("modo"))
         if self.executar_comando is not None:
-            return self.executar_comando(nome)
+            return self.executar_comando(nome, dados or {})
         self.log(f"Comando (demonstração): {nome}")
         return True, "registrado (demonstração)"
 
@@ -412,12 +628,22 @@ def main() -> None:
     if "--sem-navegador" in args:
         abrir = False
     srv = Servidor()
-    if "--status" in args:
+    if "--agente" in args:
+        # FUNCIONAL: a web hospeda o agente real (app_tempo).
+        # Não inicie o agente pela janela Tkinter junto.
+        ponte = PonteAgente(srv)
+        srv.provedor_estado = ponte.estado
+        srv.executar_comando = ponte.comando
+        srv.log("Interface web FUNCIONAL: agente real ligado "
+                "nesta janela (modo --agente).")
+    elif "--status" in args:
         # Tela web em somente leitura, ligada no status real
         # que o agente v1.1 grava (teste lado a lado).
         srv.provedor_estado = provedor_status_arquivo(srv.cfg)
 
-        def _comando_leitura(nome: str) -> tuple[bool, str]:
+        def _comando_leitura(nome: str,
+                             dados: dict | None = None
+                             ) -> tuple[bool, str]:
             srv.log(f"Comando web '{nome}' recebido — tela em "
                     "somente leitura: quem executa é o agente.")
             return True, "tela em somente leitura"

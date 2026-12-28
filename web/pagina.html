@@ -288,7 +288,13 @@ document.querySelectorAll("[data-cmd]").forEach(b =>
   b.addEventListener("click", () => comando(b.dataset.cmd)));
 $("btn-iniciar").addEventListener("click", () => comando("iniciar"));
 $("btn-pausar").addEventListener("click", () => comando("pausar"));
-$("chk-aplicar").addEventListener("change", () => comando("aplicar"));
+$("chk-aplicar").addEventListener("change", async () => {
+  try {
+    await api("/api/comando", "POST",
+      {comando: "aplicar", aplicar: $("chk-aplicar").checked});
+  } catch (e) { }
+  atualizar();
+});
 $("sel-respondedor").addEventListener("change", async () => {
   try {
     await api("/api/comando", "POST",

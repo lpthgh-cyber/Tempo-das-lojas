@@ -18,8 +18,8 @@ sys.path.insert(0, str(BASE.parent))
 
 import nucleo_status as ns  # noqa: E402
 import usuarios as us  # noqa: E402
-from interface_web import (Servidor, fazer_handler,  # noqa: E402
-                           provedor_status_arquivo)
+from interface_web import (PonteAgente, Servidor,  # noqa: E402
+                           fazer_handler, provedor_status_arquivo)
 from http.server import ThreadingHTTPServer  # noqa: E402
 
 
@@ -134,6 +134,61 @@ class TestInterfaceWeb(unittest.TestCase):
         self._req("/api/comando", "POST",
                   {"comando": "respondedor", "modo": "desligado"},
                   jar)
+
+    def test_ponte_agente_funcional(self):
+        import queue as _q
+        import time as _t
+
+        class AgenteFalso:
+            def __init__(self, cfg, fila):
+                self.cfg, self.fila = cfg, fila
+                self.pausado = threading.Event()
+                self.aplicar = cfg.get("modo") == "aplicar"
+                self.vivo = False
+
+            def start(self):
+                self.vivo = True
+
+            def is_alive(self):
+                return self.vivo
+
+        arq_cfg = Path(self.tmp.name) / "config-ponte.json"
+        srv = Servidor(cfg={"loja": "nh", "modo": "seco"},
+                       arq_usuarios=self.srv.arq_usuarios,
+                       arq_config=arq_cfg)
+        ponte = PonteAgente(
+            srv, fabrica_agente=lambda c, f: AgenteFalso(c, f))
+        estado = ponte.estado()
+        self.assertFalse(estado["demo"])
+        self.assertEqual(estado["estado"], "—")
+        self.assertFalse(estado["rodando"])
+        ok, _ = ponte.comando("iniciar")
+        self.assertTrue(ok)
+        self.assertTrue(ponte.estado()["rodando"])
+        status = ns.montar_status(
+            "nh", pedidos_hoje=10, tempo_exibido=35,
+            extra_rajada=15, sessao_ifood="logado")
+        ponte._fila.put({"tipo": "status", "status": status,
+                         "novos": 8, "estado": "rajada",
+                         "fontes": {"dre": True}})
+        limite = _t.time() + 3
+        while _t.time() < limite:
+            if ponte.estado()["tempo_exibido"] == 35:
+                break
+            _t.sleep(0.05)
+        estado = ponte.estado()
+        self.assertEqual(estado["tempo_exibido"], 35)
+        self.assertEqual(estado["estado"], "RAJADA")
+        self.assertEqual(estado["novos"], 8)
+        self.assertEqual(estado["fontes"], {"dre": True})
+        ok, _ = ponte.comando("aplicar", {"aplicar": True})
+        self.assertTrue(ok)
+        self.assertEqual(ponte.estado()["modo"], "aplicar")
+        self.assertEqual(json.loads(arq_cfg.read_text(
+            encoding="utf-8"))["modo"], "aplicar")
+        ok, _ = ponte.comando("pausar")
+        self.assertTrue(ok)
+        self.assertFalse(ponte.estado()["rodando"])
 
     def test_respostas_lista_e_edicao(self):
         jar = CookieJar()

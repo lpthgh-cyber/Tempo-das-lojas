@@ -17,6 +17,19 @@ Sem o agente ligado, a tela roda em **modo demonstração**
 (aviso amarelo no topo e dados simulados, marcados
 `"demo": true`). Nada em demonstração é dado real.
 
+**MODO FUNCIONAL (o jeito de rodar na loja):** rode
+`web\iniciar-web-agente.bat` (ou `python web\interface_web.py
+--agente`). O servidor passa a hospedar o **agente real** (o
+mesmo `Agente` de `app_tempo.py`): a página mostra o estado
+de verdade e os botões Iniciar/Pausar, a chave Seco/Aplicar e
+os botões Chrome/PDV/Gestor/WhatsApp comandam o agente.
+**Um só escritor:** nesse modo NÃO inicie o agente pela
+janela do programa — dois agentes no Portal quebram a regra
+de tempo. Pré-requisito igual ao de sempre: Chrome do
+programa aberto (botão na própria página) com DRE e Portal
+logados. Sem `--agente` e sem `--status`, a tela roda em
+demonstração (dados simulados, marcados).
+
 **Respostas dos chamados na tela:** abaixo dos indicadores, a
 seção "Respostas pré-definidas dos chamados" lista os 12
 tipos do banco (`respostas_chamados.json`) com o nível de
