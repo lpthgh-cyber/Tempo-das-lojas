@@ -40,10 +40,17 @@ BANCO_PADRAO = Path(__file__).resolve().parent / (
     "respostas_chamados.json")
 
 # Regra do Gustavo (2026-12-28): a resposta ao cancelamento por
-# demora é do SISTEMA (não espera humano), dentro da janela de
-# 5 min do iFood, propondo um novo prazo. Pedido que ainda NÃO
-# saiu pra entrega: o prazo proposto é sempre MAIOR que 10 min.
+# demora é do SISTEMA (não espera humano), propondo um novo
+# prazo. Pedido que ainda NÃO saiu pra entrega: o prazo
+# proposto é sempre MAIOR que 10 min.
 PRAZO_MINIMO_NOVO_MIN = 11
+
+# Teto de resposta a QUALQUER chamado: 2 minutos (regra do
+# Gustavo, 2026-12-28 — a janela oficial de 5 min do iFood é
+# "estimativa gorda", não é prazo de trabalho). O programa
+# hospedeiro deve chamar ciclo() a cada 30 s no máximo, pra
+# detecção + envio caberem neste teto com folga.
+JANELA_MAX_RESPOSTA_SEG = 120
 
 
 def propor_novo_prazo(saiu_para_entrega: bool,

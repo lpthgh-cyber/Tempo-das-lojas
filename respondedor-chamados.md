@@ -21,8 +21,12 @@ Módulo núcleo, sem tela, no pacote do Tempo das Lojas:
   - `humano`: nunca respondido pelo robô; só entra na lista de
     pendências humanas.
   - **Cancelamento por demora é `automatico` por ordem do
-    Gustavo (2026-12-28)**: quem responde é o sistema, dentro
-    da janela de 5 min do iFood, propondo novo prazo. O prazo
+    Gustavo (2026-12-28)**: quem responde é o sistema,
+    propondo novo prazo. **Teto de resposta: 2 minutos** para
+    qualquer chamado (`JANELA_MAX_RESPOSTA_SEG = 120` em
+    `respondedor.py`) — a janela oficial de 5 min do iFood é
+    estimativa gorda, não prazo de trabalho; o hospedeiro
+    chama `ciclo()` a cada 30 s no máximo. O prazo
     sai de `propor_novo_prazo(saiu, estimativa)`: pedido que
     NÃO saiu pra entrega tem piso maior que 10 min (11);
     pedido em rota usa a estimativa real da rota do motoboy

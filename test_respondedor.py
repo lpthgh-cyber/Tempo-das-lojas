@@ -173,3 +173,9 @@ class TestRespondedor(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_janela_maxima_resposta_2_min(self):
+        # Regra do Gustavo (2026-12-28): teto de 2 min pra
+        # responder chamado; 5 min é estimativa gorda.
+        from respondedor import JANELA_MAX_RESPOSTA_SEG
+        self.assertEqual(JANELA_MAX_RESPOSTA_SEG, 120)
