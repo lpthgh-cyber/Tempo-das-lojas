@@ -54,6 +54,26 @@
   .cartao .v.ok { color: #1e7d32; }
   .cartao .v.alerta { color: #e65100; }
   .registro-titulo { font-size: 10px; color: #666; font-weight: 700; }
+  .resp-nota { font-size: 11px; color: #666; margin: 4px 0 8px; }
+  .resp-item { background: #fff; border: 1px solid #e3e8f2;
+    border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+  .resp-cab { display: flex; justify-content: space-between;
+    align-items: center; gap: 8px; margin-bottom: 6px; }
+  .resp-titulo { font-size: 13px; font-weight: 700; color: #1f3864; }
+  .resp-nivel { font-size: 10px; font-weight: 700; padding: 2px 8px;
+    border-radius: 999px; white-space: nowrap; }
+  .resp-nivel.automatico { background: #e2efda; color: #375623; }
+  .resp-nivel.inicial { background: #fff2cc; color: #7f6000; }
+  .resp-nivel.humano { background: #f8cbad; color: #7b2d0e; }
+  .resp-item textarea { width: 100%; min-height: 64px;
+    resize: vertical; font-family: inherit; font-size: 12.5px;
+    color: #222; border: 1px solid #ccd4e2; border-radius: 8px;
+    padding: 8px; box-sizing: border-box; }
+  .resp-item button { margin-top: 6px; padding: 5px 14px;
+    font-size: 12px; font-family: inherit; font-weight: 700;
+    color: #1f3864; background: #ffe699; border: 1px solid #d9b23a;
+    border-radius: 8px; cursor: pointer; }
+  .resp-salvo { font-size: 11px; color: #375623; margin-left: 8px; }
   .registro { background: #101828; color: #d0d7e4; border-radius: 10px;
               padding: 10px 14px; font-family: Consolas, monospace;
               font-size: 12px; line-height: 1.55; flex: 1; min-height: 110px;
@@ -201,6 +221,17 @@
             <option value="ativo">Ativo</option>
           </select></div>
       </div>
+      <div id="respostas">
+        <div class="registro-titulo">RESPOSTAS PRÉ-DEFINIDAS DOS CHAMADOS</div>
+        <p class="resp-nota">Estes são os textos que o respondedor
+          usa. Campos entre chaves — {nome}, {minutos},
+          {hora_saida}, {hora_entrega} — são preenchidos na hora
+          do envio. Editar e salvar muda o banco que o programa
+          lê: vale para os próximos chamados. Nenhum texto
+          promete reembolso ou desconto — isso é decisão do
+          gestor.</p>
+        <div id="lista-respostas"></div>
+      </div>
       <div id="master">
         <div class="registro-titulo">VISÃO MASTER — TODAS AS LOJAS</div>
         <table><thead><tr><th>Loja</th><th>Pedidos</th><th>Tempo</th>
@@ -337,6 +368,38 @@ async function atualizar() {
     " · atualizado às " + (e.atualizado || "—") +
     " · Fontes: " + fontesTexto(e.fontes);
 }
+const NIVEIS = {
+  automatico: ["automatico", "AUTOMÁTICO — envia sozinho"],
+  inicial: ["inicial", "ACOLHIMENTO — envia e chama humano"],
+  humano: ["humano", "SÓ HUMANO — nunca envia sozinho"]};
+function escHtml(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+}
+async function carregarRespostas() {
+  let dados;
+  try { dados = await api("/api/respostas"); } catch (e) { return; }
+  $("lista-respostas").innerHTML = (dados.tipos || []).map(t => {
+    const n = NIVEIS[t.nivel] || ["humano", t.nivel || "—"];
+    return "<div class='resp-item'><div class='resp-cab'>" +
+      "<span class='resp-titulo'>" + escHtml(t.titulo || t.id) +
+      "</span><span class='resp-nivel " + n[0] + "'>" + n[1] +
+      "</span></div><textarea data-resp='" + t.id + "'>" +
+      escHtml(t.texto) + "</textarea>" +
+      "<button data-salvar='" + t.id + "'>Salvar</button>" +
+      "<span class='resp-salvo' id='salvo-" + t.id +
+      "'></span></div>";
+  }).join("");
+}
+$("lista-respostas").addEventListener("click", async e => {
+  const id = e.target.dataset && e.target.dataset.salvar;
+  if (!id) return;
+  const ta = document.querySelector(
+    "textarea[data-resp='" + id + "']");
+  const r = await api("/api/respostas", "POST",
+    {id, texto: ta.value});
+  $("salvo-" + id).textContent = r.ok ? "salvo ✓"
+    : (r.mensagem || "erro ao salvar");
+});
 async function iniciar() {
   try {
     const quem = await api("/api/quem");
@@ -345,6 +408,7 @@ async function iniciar() {
       quem.papel === "master" ? "" : "none";
     mostrarApp();
     atualizar();
+    carregarRespostas();
   } catch (e) { mostrarLogin(); }
 }
 iniciar();

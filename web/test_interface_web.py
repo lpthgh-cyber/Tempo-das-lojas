@@ -34,10 +34,20 @@ class TestInterfaceWeb(unittest.TestCase):
         us.criar_usuario(usuarios, "loja_nh", "senha-forte-2",
                          "loja", loja="nh", email="l@exemplo.com")
         us.salvar(arq, usuarios)
+        banco = Path(cls.tmp.name) / "respostas.json"
+        banco.write_text(json.dumps({
+            "nota": "banco de teste",
+            "tipos": [{"id": "atraso_transito",
+                       "titulo": "Atraso em trânsito",
+                       "nivel": "automatico",
+                       "texto": "Olá, {nome}! Já saiu."}]},
+            ensure_ascii=False), encoding="utf-8")
+        cls.arq_banco = banco
         cls.srv = Servidor(
             cfg={"loja": "nh", "modo": "seco"},
             arq_usuarios=arq,
-            arq_config=Path(cls.tmp.name) / "config.json")
+            arq_config=Path(cls.tmp.name) / "config.json",
+            arq_banco=banco)
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0),
                                         fazer_handler(cls.srv))
         cls.porta = cls.httpd.server_address[1]
@@ -124,6 +134,37 @@ class TestInterfaceWeb(unittest.TestCase):
         self._req("/api/comando", "POST",
                   {"comando": "respondedor", "modo": "desligado"},
                   jar)
+
+    def test_respostas_lista_e_edicao(self):
+        jar = CookieJar()
+        self._req("/api/login", "POST",
+                  {"usuario": "gustavo", "senha": "senha-forte-1"},
+                  jar)
+        status, dados = self._req("/api/respostas", jar=jar)
+        self.assertEqual(status, 200)
+        self.assertEqual(dados["tipos"][0]["id"], "atraso_transito")
+        status, dados = self._req(
+            "/api/respostas", "POST",
+            {"id": "atraso_transito",
+             "texto": "Olá, {nome}! Novo texto."}, jar)
+        self.assertEqual(status, 200)
+        self.assertTrue(dados["ok"])
+        gravado = json.loads(self.arq_banco.read_text(
+            encoding="utf-8"))
+        self.assertEqual(gravado["tipos"][0]["texto"],
+                         "Olá, {nome}! Novo texto.")
+        status, _ = self._req(
+            "/api/respostas", "POST",
+            {"id": "nao_existe", "texto": "x"}, jar)
+        self.assertEqual(status, 400)
+        status, _ = self._req(
+            "/api/respostas", "POST",
+            {"id": "atraso_transito", "texto": "  "}, jar)
+        self.assertEqual(status, 400)
+
+    def test_respostas_exige_login(self):
+        status, _ = self._req("/api/respostas")
+        self.assertEqual(status, 401)
 
     def test_provedor_status_real(self):
         pasta = Path(self.tmp.name)

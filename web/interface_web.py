@@ -38,6 +38,7 @@ PASTA_PROGRAMA = BASE.parent
 sys.path.insert(0, str(PASTA_PROGRAMA))
 
 import nucleo_status as ns  # noqa: E402
+import respondedor as resp  # noqa: E402
 import usuarios as us  # noqa: E402
 
 PAGINA = BASE / "pagina.html"
@@ -145,10 +146,13 @@ class Servidor:
     def __init__(self, cfg: dict | None = None,
                  arq_usuarios: Path = ARQ_USUARIOS,
                  provedor_estado=None, executar_comando=None,
-                 arq_config: Path | None = ARQ_CONFIG):
+                 arq_config: Path | None = ARQ_CONFIG,
+                 arq_banco: Path | None = None):
         self.cfg = cfg if cfg is not None else ler_config()
         self.arq_usuarios = arq_usuarios
         self.arq_config = arq_config
+        self.arq_banco = (Path(arq_banco) if arq_banco
+                          else resp.BANCO_PADRAO)
         self.usuarios = us.carregar(arq_usuarios)
         self.sessoes: dict[str, str] = {}
         self.registro: list[str] = []
@@ -188,6 +192,45 @@ class Servidor:
     def logout(self, token: str | None) -> None:
         if token:
             self.sessoes.pop(token, None)
+
+    # ----- banco de respostas dos chamados -----
+    def banco_respostas(self) -> dict:
+        """Lê o banco de respostas (o mesmo arquivo que o
+        respondedor usa) pra tela de edição."""
+        dados = json.loads(self.arq_banco.read_text(
+            encoding="utf-8"))
+        return {"nota": dados.get("nota", ""),
+                "tipos": dados.get("tipos", [])}
+
+    def editar_resposta(self, tipo_id, texto,
+                        autor: str = "") -> tuple[bool, str]:
+        """Edita o texto de um tipo do banco e grava no arquivo.
+
+        Vale pros próximos chamados: o respondedor lê o banco
+        a cada ciclo. Campos entre chaves ({nome}, {minutos})
+        são preenchidos na hora do envio."""
+        texto = (texto or "").strip()
+        if not texto:
+            return False, "o texto não pode ficar vazio"
+        if len(texto) > 1000:
+            return False, "texto muito longo (máx. 1000 letras)"
+        with self._trava:
+            dados = json.loads(self.arq_banco.read_text(
+                encoding="utf-8"))
+            alvo = None
+            for tipo in dados.get("tipos", []):
+                if tipo.get("id") == tipo_id:
+                    alvo = tipo
+                    break
+            if alvo is None:
+                return False, "tipo de resposta desconhecido"
+            alvo["texto"] = texto
+            self.arq_banco.write_text(
+                json.dumps(dados, ensure_ascii=False, indent=2),
+                encoding="utf-8")
+        self.log(f"Resposta '{tipo_id}' editada por {autor}"
+                 .rstrip())
+        return True, "resposta salva"
 
     # ----- estado e comandos -----
     def estado(self) -> dict:
@@ -303,6 +346,15 @@ def fazer_handler(srv: Servidor):
                 if not sessao:
                     return self._json(401, {"erro": "sem sessão"})
                 return self._json(200, sessao)
+            if self.path == "/api/respostas":
+                if not self._sessao():
+                    return self._json(401, {"erro": "sem sessão"})
+                try:
+                    return self._json(200, srv.banco_respostas())
+                except Exception:
+                    return self._json(
+                        500, {"erro": "banco de respostas "
+                                      "ilegível"})
             self._json(404, {"erro": "não encontrado"})
 
         def do_POST(self):
@@ -334,6 +386,16 @@ def fazer_handler(srv: Servidor):
                 dados = self._corpo_json()
                 ok, msg = srv.comando(dados.get("comando", ""),
                                       dados)
+                return self._json(200 if ok else 400,
+                                  {"ok": ok, "mensagem": msg})
+            if self.path == "/api/respostas":
+                sessao = self._sessao()
+                if not sessao:
+                    return self._json(401, {"erro": "sem sessão"})
+                dados = self._corpo_json()
+                ok, msg = srv.editar_resposta(
+                    dados.get("id"), dados.get("texto"),
+                    sessao["nome"])
                 return self._json(200 if ok else 400,
                                   {"ok": ok, "mensagem": msg})
             self._json(404, {"erro": "não encontrado"})

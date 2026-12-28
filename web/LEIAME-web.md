@@ -17,6 +17,14 @@ Sem o agente ligado, a tela roda em **modo demonstração**
 (aviso amarelo no topo e dados simulados, marcados
 `"demo": true`). Nada em demonstração é dado real.
 
+**Respostas dos chamados na tela:** abaixo dos indicadores, a
+seção "Respostas pré-definidas dos chamados" lista os 12
+tipos do banco (`respostas_chamados.json`) com o nível de
+cada um (automático / acolhimento / só humano) e o texto
+editável. Salvar grava no mesmo arquivo que o respondedor
+lê — vale para os próximos chamados, sem reiniciar nada
+além da página.
+
 **Modo somente leitura ligado no agente (teste lado a lado):**
 rode `python web\interface_web.py --status` no mesmo PC em
 que o agente v1.1 está rodando. A tela passa a mostrar os
